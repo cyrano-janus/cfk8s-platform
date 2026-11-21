@@ -108,6 +108,33 @@ cf-login:
 	@cf create-space $(CF_SPACE) -o $(CF_ORG) >/dev/null 2>&1 || true
 	@cf target -o $(CF_ORG) -s $(CF_SPACE)
 
+## cf-buildpack-python: den Python-Buildpack nachladen (cf-up laedt ihn nicht)
+cf-buildpack-python: cf-tools
+	@# `bootstrap` des Upstreams laedt nur Java, Node, Go und Binary. Python
+	@# gibt es dort nur ueber ALL_BUILDPACKS=true, und das zieht sieben weitere
+	@# Buildpacks fuer zwei Stacks mit - fuer eine Django-Anwendung (cf-wger)
+	@# braucht es genau einen. Version und Image kommen aus der versions.yaml
+	@# des Upstreams, derselben Quelle wie bei `bootstrap`, damit die Staende
+	@# nicht auseinanderlaufen.
+	@cd $(CF_LINK) && \
+	 tag=$$(bin/yq e '.buildpacks.python-buildpack.tag' versions.yaml) && \
+	 image=$$(bin/yq e '.buildpacks.python-buildpack.image' versions.yaml) && \
+	 mkdir -p temp/buildpacks && \
+	 if [ ! -f temp/buildpacks/python-buildpack-cflinuxfs4-v$$tag.zip ]; then \
+	   echo ">> python-buildpack $$tag exportieren"; \
+	   bin/crane export "$$image:$$tag" - | tar -x -C temp/buildpacks -f -; \
+	 fi && \
+	 for stack in cflinuxfs4 cflinuxfs5; do \
+	   zip=temp/buildpacks/python-buildpack-$$stack-v$$tag.zip; \
+	   if cf buildpacks | grep -q "python_buildpack *$$stack"; then \
+	     cf update-buildpack python_buildpack -p $$zip -s $$stack >/dev/null; \
+	   else \
+	     cf create-buildpack python_buildpack $$zip 100 >/dev/null; \
+	   fi; \
+	   echo "   python_buildpack $$tag ($$stack)"; \
+	 done
+	@cf buildpacks | grep python_buildpack
+
 # ---------------------------------------------------------------- Unterbau
 
 ## deps: cert-manager (Version aus versions.env)
@@ -438,6 +465,6 @@ status:
 down: cf-clone cf-link
 	@cd $(CF_LINK) && $(MAKE) down
 
-.PHONY: help cf-clone cf-link cf-up cf-login deps pki services broker broker-image broker-crds \
+.PHONY: help cf-clone cf-link cf-up cf-login cf-buildpack-python deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
         register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down down
