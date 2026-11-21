@@ -1,0 +1,19 @@
+# Werte fuer das capi-Chart, die der Upstream-Helmfile nicht setzt.
+# Eingespielt ueber `make cf-staging-disk` (helm upgrade --reuse-values).
+#
+# ACHTUNG: `make cf-up` laesst den Upstream-Helmfile laufen, und der kennt diese
+# Datei nicht - nach einem Neuaufbau ist der Wert wieder auf dem Chart-Default
+# und das Target muss erneut laufen.
+cloudController:
+  # Wird mit mergeOverwrite in files/cloud_controller_ng.yaml des Charts
+  # gemischt (templates/cloud-controller-config.yaml).
+  configOverrides:
+    staging:
+      # Chart-Default 4096. Cloud Native Buildpacks brauchen beim Export
+      # etwa das Dreifache der Droplet-Groesse: Layer, Cache-Kopie der Layer,
+      # cache-output.tgz und droplet liegen gleichzeitig unter /tmp. Bei
+      # cf-wger (Layer ~1,3 GB) raeumte Kubernetes den Staging-Pod mit
+      # "ephemeral local storage usage exceeds the total limit of containers
+      # 4294967296" (gemessen 2026-11-21, FINDINGS #36). Der Wert ist das
+      # ephemeral-storage-Limit des Staging-Pods, kein reservierter Platz.
+      minimum_staging_disk_mb: 8192

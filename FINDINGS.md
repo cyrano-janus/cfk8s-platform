@@ -1532,3 +1532,40 @@ weil es Pods und Prozesse prüft, keine Route.
 gegen eine laufende Sample-App). Zweitens die Zertifikatslaufzeit und die
 Erneuerung im Rep nachsehen, bevor eine Verlängerung der Laufzeit das
 Symptom nur verschiebt.
+
+## #36 — CNB-Staging wird bei 4 GB flüchtigem Speicher geräumt, obwohl das Droplet 392 MB hat
+
+Aufgenommen am 2026-11-21, beim Umstellen von `cf-wger` auf `--lifecycle cnb`.
+
+**Beobachtung:** `cf push --lifecycle cnb` mit `paketobuildpacks/python` baut
+durch, exportiert und lädt das Droplet hoch — und scheitert dann mit
+`StagingError: staging failed`, `Exit status 137`. Das kleine Sample
+`python-hello` schafft es, `wger-web` nicht. Mehr Speicher (1, 2, 4 GB)
+ändert nichts.
+
+**Ursache, verifiziert:** Nicht Speicher, sondern Platte. Die Zelle legt
+Staging-Container als Pods in `cf-workloads` an, mit
+`ephemeral-storage`-Limit gleich der Staging-Platte (4 GB,
+`minimum_staging_disk_mb` im capi-Chart). Kubernetes meldet:
+
+```
+Warning  Evicted  pod/2650fef4-…  Pod ephemeral local storage usage exceeds
+                                  the total limit of containers 4294967296.
+```
+
+Beim CNB-Export liegen gleichzeitig unter `/tmp`: die Layer (bei wger
+~1,3 GB, davon 337 MB CPython von Paketo und 306 MB `lingua`), die
+Cache-Kopie derselben Layer, `cache-output.tgz` (597 MB) und das Droplet
+(392 MB). Der klassische Buildpack hat keinen Cache-Export dieser Form und
+kam mit 4 GB aus.
+
+**Behebung:** `cf/capi-overrides.yaml` setzt
+`cloudController.configOverrides.staging.minimum_staging_disk_mb: 8192`,
+eingespielt über `make cf-staging-disk` (helm upgrade mit `--reuse-values`).
+Gegenprobe im Secret `cloud-controller-config`: der Wert steht, der
+Cloud Controller ist neu ausgerollt. `make cf-up` kennt die Datei nicht —
+nach einem Neuaufbau muss das Target erneut laufen.
+
+**Nebenbefund:** `heroku/buildpack-python:7.1.0` liefert einen Python-Layer
+von 47 MB (Paketo: 337 MB, davon 126 MB Testsuite und 47 MB statische
+Bibliothek). Gemessen am Sample `python-hello`, beide laufen.
