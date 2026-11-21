@@ -1493,3 +1493,42 @@ derselbe Vorgang. Ein Neustart des Wirts vergibt Docker-Adressen neu, und was
 diese Adressen zwischengespeichert hat, zeigt danach ins Leere — unter Cilium
 die Endpunkt-Objekte, unter Calico eine Env im DaemonSet. Wer eine dritte CNI
 aufsetzt, sucht zuerst nach genau dieser Stelle.
+
+## #35 — Nach 24 Stunden Laufzeit antwortet jede Route mit 526, die App läuft weiter
+
+Aufgenommen am 2026-11-21. Beim ersten Push von `cf-wger` aufgefallen, an den
+schon laufenden Apps.
+
+**Beobachtung:** Alle Apps im Space `spike` sind `running`, `cf apps` und
+`make status` melden nichts. Jede Route antwortet trotzdem:
+
+```
+$ curl -si http://go-hello.apps.127-0-0-1.nip.io/
+HTTP/1.1 526 Unknown
+x-cf-routererror: endpoint_failure (tls: failed to verify certificate: x509:
+  certificate has expired or is not yet valid: current time 2026-11-21T11:03:09Z
+  is after 2026-11-20T16:22:39Z)
+server: istio-envoy
+```
+
+Per HTTPS ist es ein 503 `no_endpoints`. Die Instanz war seit
+2026-11-19T16:22Z gestartet; das Zertifikat, das der Gorouter ablehnt, lief
+genau 24 Stunden danach ab. Es ist das Instanz-Zertifikat, mit dem der
+Gorouter die Verbindung zum Container absichert, nicht das der Route.
+
+**Gegenprobe:** `cf restart go-hello`, fünf Sekunden später antwortet die
+Route mit 200. Eine neue Instanz bekommt ein neues Zertifikat.
+
+**Ursache:** Nicht abschließend verifiziert. Das Instanz-Zertifikat ist auf
+24 Stunden ausgestellt, und niemand erneuert es vor Ablauf — ob die
+Erneuerung auf dieser Plattform fehlt oder scheitert, ist nicht gemessen.
+Hypothese, bitte prüfen: der Rep erneuert die Instanz-Credentials nicht.
+
+**Folge für den Betrieb:** Eine App, die länger als einen Tag läuft, ist
+nicht erreichbar, bis sie neu gestartet wird. `make status` sieht das nicht,
+weil es Pods und Prozesse prüft, keine Route.
+
+**Vorschlag:** Erstens `verify` um eine Routenprobe erweitern (ein `curl`
+gegen eine laufende Sample-App). Zweitens die Zertifikatslaufzeit und die
+Erneuerung im Rep nachsehen, bevor eine Verlängerung der Laufzeit das
+Symptom nur verschiebt.
