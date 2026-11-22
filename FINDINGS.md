@@ -1590,11 +1590,11 @@ Image des Katalogeintrags (17.12, 18.7, 19.0 — je nach `major`), `SELECT
 version()` bestätigt es.
 
 **Behebung:** Die Major ist ein Plan-Parameter `majorVersion` mit `oneOf`
-17/18/19 (Vorgabe 18), das Image kommt aus
-`services/cloudnative-pg/image-catalog.yaml`, die Tags aus `versions.env`
-(`PG17_IMAGE` …). `make services` wendet jedes `*.yaml` neben einem
-`service.env` nach dem Rollout per `envsubst` an; `verify/05-broker.sh` prüft
-den Katalog. Operator auf 1.30.2. Gegenprobe der Grenze:
+17/18/19 (Vorgabe 18), das Image kommt aus einem `ClusterImageCatalog`, den
+das Chart des Brokers mitliefert (`postgresImageCatalog`); die Tags stehen
+in `versions.env` (`PG17_IMAGE` …), `make broker-images` rendert sie als
+Chart-Werte, `verify/05-broker.sh` prüft den Katalog. Operator auf 1.30.2.
+Gegenprobe der Grenze:
 
 ```
 $ cf create-service cnpg-postgresql small pg-16 -c '{"majorVersion":"16"}'
@@ -1620,6 +1620,15 @@ Der Job `<primary>-major-upgrade` (`pg_upgrade --link`) läuft jeweils rund
 Bestandsinstanz auf den Katalogeintrag (18.4 → 18.7): 17 s Neustart, 103
 Tabellen danach wie vorher. `cf upgrade-service` an einer Instanz, deren
 Objekt schon dem Plan entspricht, hebt nur den Stand (`generation` bleibt 1).
+
+**Gemessen, Katalog weg:** Der Katalog wurde gelöscht, während `wger-db`
+darauf verwies. PostgreSQL nahm weiter Verbindungen an (`pg_isready`), das
+Image blieb 18.7 — aber der Cluster meldete `Ready=False` mit dem Ereignis
+`DiscoverImage: catalog ClusterImageCatalog/postgresql not found`. Für den
+Broker heißt das: bestehende Bindings laufen, ein neues Provision liefe in
+den Readiness-Timeout. Nach dem Neuanlegen durch Helm war der Cluster binnen
+Sekunden wieder `healthy`. Deshalb liefert das Chart den Katalog selbst und
+verweigert das Rendern ohne ihn.
 
 **Nebenbefund 1:** Cloud Foundry meldet `update succeeded` nach 6 s, die
 Datenbank steht danach noch 45 s. Der Broker beantwortet das Update synchron,

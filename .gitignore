@@ -2,6 +2,7 @@
 *.local.yaml
 *.local.json
 broker/definitions.generated.yaml
+broker/images.generated.yaml
 
 # Der geklonte Upstream. Er wird per Commit gepinnt (cf/PINNED), nicht
 # mitversioniert: es ist ein fremdes Repo, kein Teil dieses hier.

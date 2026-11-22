@@ -173,29 +173,19 @@ pki:
 	@$(KUBECTL) wait --for=condition=Ready clusterissuer/osb-ca-issuer --timeout=2m
 
 ## services: alle Backing-Service-Operatoren aus services/*/service.env
-# Neben dem Operator wird jedes *.yaml im selben Verzeichnis angewendet, nach
-# dem Rollout und durch envsubst - so kommen Versionen aus versions.env in ein
-# Manifest, ohne dass es eine zweite Stelle gibt, an der sie stehen. Erst nach
-# dem Rollout, weil die CRDs des Operators vorher nicht etabliert sind. Ein
-# Manifest hier darf kein woertliches `$` enthalten.
 services:
 	@for f in services/*/service.env; do \
 	   [ -f "$$f" ] || continue; \
 	   ( set -a; . "$$f"; set +a; \
 	     echo ">> $$NAME $$VERSION"; \
 	     $(KUBECTL) apply --server-side -f "$$URL" >/dev/null; \
-	     $(KUBECTL) -n "$$WAIT_NS" rollout status deploy/"$$WAIT_DEPLOY" --timeout=5m; \
-	     for m in "$$(dirname "$$f")"/*.yaml; do \
-	       [ -f "$$m" ] || continue; \
-	       echo "   $$m"; \
-	       envsubst < "$$m" | $(KUBECTL) apply -f - >/dev/null; \
-	     done ); \
+	     $(KUBECTL) -n "$$WAIT_NS" rollout status deploy/"$$WAIT_DEPLOY" --timeout=5m ); \
 	 done
 
 # ---------------------------------------------------------------- Broker
 
 ## broker: Image bauen, laden, CRDs, Definitions und Rollout in einem
-broker: broker-image broker-crds broker-definitions instance-namespace broker-deploy
+broker: broker-image broker-crds broker-definitions broker-images instance-namespace broker-deploy
 
 ## broker-image: Image bauen und in den kind-Cluster laden
 broker-image:
@@ -222,6 +212,20 @@ broker-definitions:
 	   done; } > broker/definitions.generated.yaml
 	@echo "   $$(wc -l < broker/definitions.generated.yaml) Zeilen gerendert"
 
+## broker-images: die PostgreSQL-Images je Major aus versions.env als Chart-Werte rendern
+# Der Katalog selbst kommt aus dem Chart des Brokers (postgresImageCatalog);
+# hier steht nur, WELCHE Tags - damit versions.env die eine Stelle bleibt, an
+# der Versionen stehen. Dasselbe Muster wie bei den Definitions.
+broker-images:
+	@echo ">> rendere PostgreSQL-Images: 17 18 19"
+	@{ echo "# GENERIERT von 'make broker-images' - nicht bearbeiten."; \
+	   echo "postgresImageCatalog:"; echo "  create: true"; echo "  images:"; \
+	   for m in 17 18 19; do \
+	     eval img=\$$PG$${m}_IMAGE; \
+	     [ -n "$$img" ] || { echo "FEHLT: PG$${m}_IMAGE in versions.env" >&2; exit 1; }; \
+	     echo "    - major: $$m"; echo "      image: $$img"; \
+	   done; } > broker/images.generated.yaml
+
 ## broker-deploy: Helm-Release des Brokers
 broker-deploy:
 	@test -f broker/values.local.yaml || { \
@@ -233,6 +237,7 @@ broker-deploy:
 	  --namespace $(BROKER_NAMESPACE) --create-namespace \
 	  -f broker/values.cfk8s.yaml \
 	  -f broker/definitions.generated.yaml \
+	  -f broker/images.generated.yaml \
 	  -f broker/values.local.yaml \
 	  --wait --timeout 5m
 	@# Pflicht, nicht Vorsicht: der Broker liest die ServiceDefinitions beim

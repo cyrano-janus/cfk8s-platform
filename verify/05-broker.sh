@@ -18,7 +18,8 @@ for f in services/*/service.env; do
 done
 
 # Die Definition cnpg-postgresql nennt nur die Major; das Image dazu kommt aus
-# diesem Katalog. Fehlt er oder fehlt eine Major, bleibt ein Provision am
+# diesem Katalog, den das Chart des Brokers anlegt (make broker-images liefert
+# die Tags). Fehlt er oder fehlt eine Major, bleibt ein Provision am
 # Readiness-Timeout haengen - mit einer Bedingung am Cluster, die der Anwender
 # nie sieht. Drei Majors, dieselben wie das oneOf in der Definition.
 check "ClusterImageCatalog postgresql traegt 17 18 19" "17 18 19" \
