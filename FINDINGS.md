@@ -1569,3 +1569,66 @@ nach einem Neuaufbau muss das Target erneut laufen.
 **Nebenbefund:** `heroku/buildpack-python:7.1.0` liefert einen Python-Layer
 von 47 MB (Paketo: 337 MB, davon 126 MB Testsuite und 47 MB statische
 Bibliothek). Gemessen am Sample `python-hello`, beide laufen.
+
+## #37 — Die PostgreSQL-Version kam vom Operator, nicht vom Katalog; drei Majors gemessen
+
+Aufgenommen am 2026-11-22, beim Bau des Versionsfensters für `cnpg-postgresql`
+(osb-broker-go, ADR 0012).
+
+**Beobachtung:** Die Definition `cnpg-postgresql` nannte kein Image. Die
+laufende Instanz `wger-db` fuhr `18.4-system-trixie` — die Vorgabe von
+CloudNativePG 1.30.0 —, der Katalog sagte nur „PostgreSQL". CloudNativePG
+1.30.2 (17.11.2026) bringt 18.7 als Vorgabe mit; nach dem Operator-Update
+hätte eine neue Instanz eine andere Version bekommen als die daneben, ohne
+dass eine Zeile des Katalogs sich geändert hätte. PostgreSQL 19 ist seit dem
+19.11.2026 da.
+
+**Ursache, verifiziert:** `spec.imageName` fehlte im Template, und
+CloudNativePG setzt dann das Image seines eigenen Builds. Gegenprobe: ein
+Cluster mit `imageCatalogRef` auf einen `ClusterImageCatalog` bekam genau das
+Image des Katalogeintrags (17.12, 18.7, 19.0 — je nach `major`), `SELECT
+version()` bestätigt es.
+
+**Behebung:** Die Major ist ein Plan-Parameter `majorVersion` mit `oneOf`
+17/18/19 (Vorgabe 18), das Image kommt aus
+`services/cloudnative-pg/image-catalog.yaml`, die Tags aus `versions.env`
+(`PG17_IMAGE` …). `make services` wendet jedes `*.yaml` neben einem
+`service.env` nach dem Rollout per `envsubst` an; `verify/05-broker.sh` prüft
+den Katalog. Operator auf 1.30.2. Gegenprobe der Grenze:
+
+```
+$ cf create-service cnpg-postgresql small pg-16 -c '{"majorVersion":"16"}'
+… parameter "majorVersion" in plan "small" must be one of [17, 18, 19], got "16"
+```
+
+**Gemessen, Major-Wechsel per `cf update-service -c '{"majorVersion":"18"}'`**
+(Stillstand vom Befehl bis `Cluster in healthy state`):
+
+| Daten | Instanzen | Sprung | bis Primary | bis alle Replikas | Zeilen danach |
+|---|---|---|---|---|---|
+| 16 MB | 1 | 17 → 18 | 51 s | — | 100 000 = vorher |
+| 16 MB | 1 | 18 → 19 | 51 s | — | 100 000 = vorher |
+| 1,5 GB | 1 | 17 → 18 | 56 s | — | 10 000 000 = vorher |
+| 456 MB | 3 | 17 → 18 | 50 s | 94 s | 3 000 000 = vorher |
+
+Der Job `<primary>-major-upgrade` (`pg_upgrade --link`) läuft jeweils rund
+30 s, unabhängig von der Datenmenge; die Replikas werden danach per
+`<n>-join` neu geklont, und das skaliert mit den Daten. Planerstatistiken
+(`pg_stats`) überstehen den Wechsel, Zähler (`pg_stat_user_tables`) nicht.
+
+**Gemessen, kein Major-Wechsel:** `cf upgrade-service wger-db` hob die
+Bestandsinstanz auf den Katalogeintrag (18.4 → 18.7): 17 s Neustart, 103
+Tabellen danach wie vorher. `cf upgrade-service` an einer Instanz, deren
+Objekt schon dem Plan entspricht, hebt nur den Stand (`generation` bleibt 1).
+
+**Nebenbefund 1:** Cloud Foundry meldet `update succeeded` nach 6 s, die
+Datenbank steht danach noch 45 s. Der Broker beantwortet das Update synchron,
+sobald das Objekt geschrieben ist. Ein asynchrones Update mit `last_operation`
+wäre der Weg des Protokolls — Broker-Arbeit, in der ROADMAP.
+
+**Nebenbefund 2:** Das Operator-Update 1.30.0 → 1.30.2 hat **jeden**
+Instanz-Pod neu erzeugt (alle `startTime` innerhalb von 30 s nach dem
+Rollout), bei drei Instanzen rollierend mit Switchover, bei einer Instanz als
+Neustart ohne Switchover. Unter einer Minute, aber nicht null: ein
+Operator-Update ist auf dieser Plattform ein Wartungsvorgang für alle
+Datenbanken.

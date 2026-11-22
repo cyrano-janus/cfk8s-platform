@@ -173,13 +173,23 @@ pki:
 	@$(KUBECTL) wait --for=condition=Ready clusterissuer/osb-ca-issuer --timeout=2m
 
 ## services: alle Backing-Service-Operatoren aus services/*/service.env
+# Neben dem Operator wird jedes *.yaml im selben Verzeichnis angewendet, nach
+# dem Rollout und durch envsubst - so kommen Versionen aus versions.env in ein
+# Manifest, ohne dass es eine zweite Stelle gibt, an der sie stehen. Erst nach
+# dem Rollout, weil die CRDs des Operators vorher nicht etabliert sind. Ein
+# Manifest hier darf kein woertliches `$` enthalten.
 services:
 	@for f in services/*/service.env; do \
 	   [ -f "$$f" ] || continue; \
 	   ( set -a; . "$$f"; set +a; \
 	     echo ">> $$NAME $$VERSION"; \
 	     $(KUBECTL) apply --server-side -f "$$URL" >/dev/null; \
-	     $(KUBECTL) -n "$$WAIT_NS" rollout status deploy/"$$WAIT_DEPLOY" --timeout=5m ); \
+	     $(KUBECTL) -n "$$WAIT_NS" rollout status deploy/"$$WAIT_DEPLOY" --timeout=5m; \
+	     for m in "$$(dirname "$$f")"/*.yaml; do \
+	       [ -f "$$m" ] || continue; \
+	       echo "   $$m"; \
+	       envsubst < "$$m" | $(KUBECTL) apply -f - >/dev/null; \
+	     done ); \
 	 done
 
 # ---------------------------------------------------------------- Broker

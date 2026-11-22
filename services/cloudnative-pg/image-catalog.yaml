@@ -1,0 +1,22 @@
+# Welches Image hinter welcher PostgreSQL-Major steht. Clusterweit, EIN
+# Katalog fuer alle Instanzen des Brokers: die Definition cnpg-postgresql
+# verweist mit `imageCatalogRef` hierher und nennt nur die Major.
+#
+# Die Image-Tags stehen in versions.env (PG17_IMAGE ...), nicht hier -
+# `make services` setzt sie ueber envsubst ein. Eine Aenderung an einem
+# Eintrag rollt alle Cluster dieser Major neu aus (Nebenversion); ein neuer
+# Eintrag oeffnet eine Major fuer neue Instanzen, ein gestrichener schliesst
+# sie - ein bestehender Cluster, dessen Major hier fehlt, meldet das als
+# Bedingung und laeuft mit seinem Image weiter.
+apiVersion: postgresql.cnpg.io/v1
+kind: ClusterImageCatalog
+metadata:
+  name: postgresql
+spec:
+  images:
+    - major: 17
+      image: ${PG17_IMAGE}
+    - major: 18
+      image: ${PG18_IMAGE}
+    - major: 19
+      image: ${PG19_IMAGE}

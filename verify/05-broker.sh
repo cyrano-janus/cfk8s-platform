@@ -17,6 +17,13 @@ for f in services/*/service.env; do
     exit $FAILED ) || FAILED=1
 done
 
+# Die Definition cnpg-postgresql nennt nur die Major; das Image dazu kommt aus
+# diesem Katalog. Fehlt er oder fehlt eine Major, bleibt ein Provision am
+# Readiness-Timeout haengen - mit einer Bedingung am Cluster, die der Anwender
+# nie sieht. Drei Majors, dieselben wie das oneOf in der Definition.
+check "ClusterImageCatalog postgresql traegt 17 18 19" "17 18 19" \
+  "\$K get clusterimagecatalog postgresql -o jsonpath='{.spec.images[*].major}'"
+
 # Er wird von `make instance-namespace` angelegt und von niemandem sonst. Fehlt
 # er, scheitert jedes Provision - und zwar mit einer Meldung des Brokers, die
 # zwar den Namen nennt, aber den Betreiber nicht auf sein eigenes Target stösst.
