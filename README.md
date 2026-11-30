@@ -153,3 +153,25 @@ sich.
 CF, auf einem Zielsystem läuft er getrennt. Ziel-Namespace, Vertrauensanker und
 Netzweg bleiben offen — siehe [FINDINGS.md](FINDINGS.md) #30 und #31 und
 [CLAUDE.md](CLAUDE.md).
+
+## Stand
+
+**Stand 2026-11-22.** `kind-deployment` v0.24.0, Calico als CNI, CloudNativePG
+1.30.2; die Tags der PostgreSQL-Images 17/18/19 stehen in `versions.env`,
+`make broker-images` reicht sie als Chart-Werte an den Broker durch
+(FINDINGS #37). `make verify`, `make conformance` und `make cf-smoke` laufen
+ohne Fehlschlag. Daneben der Cluster `observability` (Prometheus, Grafana,
+`make obs-verify`) und der Anwendungs-Cluster `apps` (`make apps-mandant`),
+zurzeit ohne Mandanten.
+
+**Offen**, ohne Reihenfolge:
+
+| Punkt | Woran es hängt |
+|---|---|
+| Logs und Traces im Observability-Cluster | Loki braucht einen Sammler davor, die CF-Logs kommen über einen Syslog-Drain. Der Upstream-RFC „Provide CF Platform Logs over Otel" ist in Abstimmung — abwarten, statt den Weg selbst zu erfinden |
+| Metriken der CF-Komponenten selbst | Prometheus misst heute den Broker, nicht Cloud Controller, Diego oder Gorouter |
+| Vertrauensanker hier prüfbar machen | `skip_cert_verify: false` und die Plattform-CA in den Trust-Store der Cloud-Controller-Pods (FINDINGS #31) |
+| Buildpack-Rauchtest | fehlt; auf echtem CF läuft Staging anders als auf der Vorgängerplattform |
+| `make cf-up` kennt die Staging-Platte nicht | 8 GB für CNB-Staging setzt `make cf-staging-disk` nach dem Aufbau (FINDINGS #36) |
+| `apps`: TLS am Ingress, Grenzen je Mandant | Im Betrieb das Erste, was dazukommt; heute keine ResourceQuota, das Anmeldetoken geht im Klartext über das Docker-Netz |
+| `nfsbroker` fängt sich nach einem Neustart nicht | ohne Folge, hier nicht gebraucht (FINDINGS #33) |

@@ -1,7 +1,9 @@
-# Befunde aus dem Korifi-Durchlauf
+# Befunde
 
-Messprotokoll aus Phase 6/7, aufgenommen am 2026-09-01 gegen Korifi v0.18.0 und
-`osb-broker-go@afec30e`. Dies ist die Eingabe für die Spec-Arbeit (Phase 9).
+Messprotokoll der Plattform und des Brokers, fortlaufend nummeriert. Begonnen
+am 2026-09-01 gegen Korifi v0.18.0 und `osb-broker-go@afec30e`; ab #30 gegen
+echtes Cloud Foundry (siehe den Kasten unten). Der erreichte Stand steht im
+[README](README.md) unter „Stand".
 
 Jeder Befund nennt Beobachtung, verifizierte Ursache mit Codestelle und einen
 Vorschlag. Reihenfolge nach Schwere.
