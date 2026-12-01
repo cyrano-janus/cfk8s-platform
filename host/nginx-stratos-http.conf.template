@@ -1,0 +1,45 @@
+# nginx auf dem Wirt, Teil 1 von 2: Port 80 und die Abweisung fremder Namen.
+#
+# Gerendert und installiert von ops/host-proxy.sh (make host-proxy, root);
+# ersetzt werden ${STRATOS_PUBLIC_HOST} und ${STRATOS_LISTEN_IP}.
+#
+# Getrennt von Teil 2 (443), weil Teil 2 auf das Let's-Encrypt-Zertifikat
+# verweist: beim ersten Lauf gibt es das noch nicht, nginx startete mit Teil 2
+# gar nicht, und certbot braeuchte zum Holen einen laufenden Port 80.
+#
+# Gebunden wird an die OEFFENTLICHE Adresse, nicht an alle: kind haelt
+# 127.0.0.1:80 und :443 fuer das Istio-Gateway, und ein "listen 80" (alle
+# Adressen) scheitert daran mit "address already in use".
+
+# Wer einen anderen Namen schickt - die blanke IP, einen Scanner-Host -,
+# bekommt nichts. Ohne diesen Block waere der Stratos-Block der Default und
+# antwortete auf jeden Namen.
+server {
+    listen ${STRATOS_LISTEN_IP}:80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 444;
+}
+server {
+    listen ${STRATOS_LISTEN_IP}:443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    # Kein Zertifikat noetig: der Handshake wird abgebrochen, bevor nginx
+    # eines vorzeigen muesste.
+    ssl_reject_handshake on;
+}
+
+server {
+    listen ${STRATOS_LISTEN_IP}:80;
+    listen [::]:80;
+    server_name ${STRATOS_PUBLIC_HOST};
+
+    # Erneuerung per HTTP-01: ZAP nennt nur dieses Verfahren als automatisch
+    # erneuerbar, deshalb bleibt Port 80 offen - aber nur fuer certbot.
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

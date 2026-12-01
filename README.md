@@ -216,24 +216,22 @@ confidential) mit der Redirect-URL `https://<öffentlicher Name>/oauth2/callback
 **Im Cluster:**
 
 ```
-cp stratos/proxy.local.yaml.example stratos/proxy.local.yaml   # Name, Issuer, Client
-make stratos-proxy   # rollt auch Stratos neu aus; schreibt die nginx-Konfiguration
+cp stratos/proxy.local.yaml.example stratos/proxy.local.yaml   # Name, IP, Issuer, Client
+make stratos-proxy   # rollt auch Stratos neu aus
 ```
 
-**Auf dem Wirt (root):** Der A-Eintrag des Namens muss auf den Wirt zeigen,
-bevor certbot läuft.
+**Auf dem Wirt** (root, fragt nach dem sudo-Passwort). Der A-Eintrag des
+Namens muss auf `listen_ip` zeigen; das Skript prüft es, bevor es certbot
+fragt.
 
 ```
-sudo apt install nginx certbot
-# Zertifikat über die Standardseite von nginx (HTTP-01, Port 80):
-sudo certbot certonly --webroot -w /var/www/html -d <öffentlicher Name>
-sudo cp ~/.local/state/cfk8s-platform/nginx-stratos.conf /etc/nginx/sites-available/stratos
-sudo ln -sf /etc/nginx/sites-available/stratos /etc/nginx/sites-enabled/stratos
-sudo rm -f /etc/nginx/sites-enabled/default
-sudo nginx -t && sudo systemctl reload nginx
-# Nach der Erneuerung muss nginx das neue Zertifikat laden:
-echo 'deploy-hook = systemctl reload nginx' | sudo tee -a /etc/letsencrypt/cli.ini
+make host-proxy   # nginx, Zertifikat per HTTP-01, Erneuerung mit Reload
 ```
+
+nginx bindet an die öffentliche Adresse, nicht an alle: kind hält
+`127.0.0.1:80` und `:443`. Fremde Namen und die blanke IP weist nginx ab
+(444 bzw. abgebrochener Handshake); nach innen geht nur der Name der
+Stratos-Route.
 
 **Firewall, zweimal.** Die Netzwerk-Firewall im ZapX-Panel steht ab Werk auf
 ACCEPT. Sie ist die eigentliche Grenze, weil Docker veröffentlichte Ports an
@@ -242,12 +240,16 @@ aber jeder spätere `docker run -p` ohne Adresse wäre sonst offen.
 
 - ZapX-Panel, Netzwerk-Firewall: 22 (möglichst nur von der eigenen IP), 80
   und 443 annehmen, alles andere verwerfen.
-- Auf dem Wirt dasselbe noch einmal:
+- Auf dem Wirt dasselbe noch einmal mit ufw. **Noch nicht eingeschaltet und
+  nicht erprobt:** ufw setzt die FORWARD-Kette auf DROP, durch die der
+  Verkehr der kind-Knoten läuft. Ob kind und die Pods danach noch nach aussen
+  kommen (oauth2-proxy braucht Descope), ist vorher zu prüfen. `make
+  host-proxy` fasst ufw deshalb nicht an.
 
   ```
   sudo ufw default deny incoming && sudo ufw default allow outgoing
   sudo ufw allow 22/tcp && sudo ufw allow 'Nginx Full'
-  sudo ufw enable
+  sudo ufw enable   # danach: make verify
   ```
 
 `make verify` prüft, dass der Proxy ohne Anmeldung zu Descope weiterleitet

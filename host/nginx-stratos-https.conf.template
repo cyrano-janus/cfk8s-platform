@@ -1,13 +1,12 @@
-# nginx auf dem Wirt: der einzige Weg von aussen in die Plattform.
+# nginx auf dem Wirt, Teil 2 von 2: Stratos auf 443.
 #
-# Gerendert von make stratos-proxy nach $CF_STATE_DIR/nginx-stratos.conf;
-# ersetzt werden ${STRATOS_PUBLIC_HOST} und ${STRATOS_GATEWAY_HOST}. Die
-# Installation braucht root und steht deshalb als Anleitung im README
-# (Abschnitt "Von aussen"), nicht im Skript.
+# Gerendert und installiert von ops/host-proxy.sh (make host-proxy, root),
+# erst wenn das Zertifikat da ist; ersetzt werden ${STRATOS_PUBLIC_HOST},
+# ${STRATOS_GATEWAY_HOST} und ${STRATOS_LISTEN_IP}.
 #
 # Weitergereicht wird genau EIN Name. Alles andere, was am Istio-Gateway
-# haengt - CF-API, UAA, Apps -, bleibt auf Loopback: wer einen anderen Namen
-# schickt, landet beim default_server von nginx, nicht im Cluster.
+# haengt - CF-API, UAA, Apps -, bleibt auf Loopback: fremde Namen weist
+# Teil 1 ab, und nach innen geht immer nur der Name der Stratos-Route.
 
 # Websockets (Logs, Konsole in Stratos) brauchen die Upgrade-Header; ohne
 # Upgrade-Anfrage bleibt die Verbindung eine normale.
@@ -17,22 +16,7 @@ map $http_upgrade $stratos_connection {
 }
 
 server {
-    listen 80;
-    listen [::]:80;
-    server_name ${STRATOS_PUBLIC_HOST};
-
-    # Erneuerung per HTTP-01: ZAP nennt nur dieses Verfahren als automatisch
-    # erneuerbar, deshalb bleibt Port 80 offen - aber nur fuer certbot.
-    location /.well-known/acme-challenge/ {
-        root /var/www/html;
-    }
-    location / {
-        return 301 https://$host$request_uri;
-    }
-}
-
-server {
-    listen 443 ssl;
+    listen ${STRATOS_LISTEN_IP}:443 ssl;
     listen [::]:443 ssl;
     http2 on;
     server_name ${STRATOS_PUBLIC_HOST};

@@ -469,9 +469,13 @@ stratos:
 stratos-ui:
 	@ops/stratos-ui.sh
 
-## stratos-proxy: Stratos von aussen - oauth2-proxy (Descope), Route, nginx-Konfiguration
+## stratos-proxy: Stratos von aussen, Teil Cluster - oauth2-proxy (Descope) und Route
 stratos-proxy:
-	@CF_STATE_DIR="$(CF_STATE_DIR)" ops/stratos-proxy.sh
+	@ops/stratos-proxy.sh
+
+## host-proxy: nginx und Let's-Encrypt-Zertifikat auf dem Wirt (fragt nach dem sudo-Passwort)
+host-proxy:
+	@sudo ops/host-proxy.sh
 
 ## stratos-down: Stratos samt Datenbank entfernen (fragt nach)
 stratos-down:
@@ -521,4 +525,4 @@ down:
 
 .PHONY: help cf-clone cf-link cf-plan cf-node-image cf-up cf-login cf-buildpack-python cf-staging-disk deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
-        register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down stratos stratos-ui stratos-proxy stratos-down down
+        register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down stratos stratos-ui stratos-proxy host-proxy stratos-down down

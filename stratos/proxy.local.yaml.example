@@ -2,13 +2,17 @@
 # Die Datei ist in .gitignore (*.local.yaml) und gehoert nicht ins Repo:
 # sie traegt das Client-Secret von Descope.
 #
-# Gelesen von ops/stratos-proxy.sh und ops/stratos.sh. Flache
+# Gelesen von ops/stratos-proxy.sh, ops/stratos.sh und ops/host-proxy.sh. Flache
 # "schluessel: wert"-Zeilen, keine Verschachtelung - die Skripte lesen sie
 # ohne YAML-Parser.
 
 # Oeffentlicher Name, unter dem Stratos erreichbar ist. Ein A-Eintrag muss auf
 # den Wirt zeigen, bevor certbot ein Zertifikat holen kann.
 public_host: stratos.example.org
+
+# Oeffentliche IPv4 des Wirts, an die nginx bindet. Nicht "alle Adressen":
+# kind haelt 127.0.0.1:80 und :443. public_host muss hierauf aufloesen.
+listen_ip: 203.0.113.10
 
 # Descope-Konsole -> Applications -> stratos-proxy (federated OIDC
 # application, Client-Typ confidential). Dort muss als Redirect-URL

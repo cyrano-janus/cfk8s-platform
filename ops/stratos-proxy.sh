@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Stratos von aussen: oauth2-proxy (Descope) und die Route am Istio-Gateway,
-# dazu die nginx-Konfiguration fuer den Wirt.
+# Stratos von aussen, der Teil im Cluster: oauth2-proxy (Descope) und die
+# Route am Istio-Gateway. Den Teil auf dem Wirt (nginx, Zertifikat) macht
+# ops/host-proxy.sh.
 #
 # Idempotent - das Cookie-Secret entsteht nur beim ersten Lauf; ein neues bei
 # jedem Lauf meldete alle Benutzer ab.
 set -euo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a
-: "${CF_STATE_DIR:?via make stratos-proxy}"
 
 CTX="kind-${KIND_CLUSTER_NAME}"
 K="kubectl --context ${CTX}"
@@ -59,7 +59,4 @@ $K -n "${NS}" wait httproute/stratos --timeout=1m \
   --for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}'=True >/dev/null
 echo "   Route ${STRATOS_GATEWAY_HOST} angenommen"
 
-out="${CF_STATE_DIR}/nginx-stratos.conf"
-envsubst '${STRATOS_PUBLIC_HOST} ${STRATOS_GATEWAY_HOST}' < host/nginx-stratos.conf.template > "$out"
-echo "   nginx-Konfiguration: $out"
-echo "   Installation auf dem Wirt (root): README, Abschnitt \"Von aussen\""
+echo "   Weiter auf dem Wirt: make host-proxy (root)"
