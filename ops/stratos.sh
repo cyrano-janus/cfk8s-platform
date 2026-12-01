@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Stratos ausrollen: Namespace, Schluessel, Zertifikat, Volume, Pod. Die
-# Anmeldung laeuft ueber die UAA (make uaa-descope), nicht ueber einen lokalen
-# Benutzer.
+# Stratos ausrollen: Namespace, Schluessel, Admin, Zertifikat, Volume, Pod.
 #
-# Idempotent - ein zweiter Lauf erzeugt keine neuen Schluessel.
+# Idempotent - ein zweiter Lauf erzeugt keine neuen Schluessel und setzt den
+# Admin nicht zurueck.
 set -euo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a
 
@@ -12,10 +11,13 @@ K="kubectl --context ${CTX}"
 NS="${STRATOS_NAMESPACE}"
 
 # Zuerst pruefen, nicht zuletzt: ein halber Rollout, der am fehlenden
-# Client-Secret haengt, laesst einen Pod in CreateContainerConfigError zurueck.
-# Das Secret legt make uaa-descope an, zusammen mit dem Client in der UAA.
-$K -n "${NS}" get secret stratos-uaa >/dev/null 2>&1 || {
-  echo "   FEHLT: Secret stratos-uaa - zuerst make uaa-descope"; exit 1; }
+# Passwort haengt, laesst einen Pod in CreateContainerConfigError zurueck.
+if [ ! -f stratos/admin.local.yaml ]; then
+  echo "   FEHLT: stratos/admin.local.yaml"
+  echo "   cp stratos/admin.local.yaml.example stratos/admin.local.yaml"
+  echo "   und ein Passwort setzen."
+  exit 1
+fi
 
 # Das Zertifikat kommt von der Plattform-CA; ohne `make pki` bliebe es
 # unausgestellt und der Pod ohne Volume haengen.
@@ -37,17 +39,14 @@ else
   echo "   Schluessel vorhanden"
 fi
 
-# Der lokale Admin von frueher (AUTH_ENDPOINT_TYPE=local) wird nicht mehr
-# gelesen; ein liegengebliebenes Passwort-Secret soll nicht den Eindruck
-# erwecken, es gelte noch.
-$K -n "${NS}" delete secret stratos-admin --ignore-not-found >/dev/null
+$K apply -f stratos/admin.local.yaml >/dev/null
 
 # Nur diese beiden Variablen ersetzen: ein nacktes envsubst nimmt jedes $ im
 # Manifest mit, auch solche, die keine Variablen sein sollen.
 envsubst '${STRATOS_IMAGE} ${STRATOS_LOCAL_PORT}' < stratos/stratos.yaml | $K apply -f - >/dev/null
 
 $K -n "${NS}" wait --for=condition=Ready certificate/stratos-tls --timeout=2m >/dev/null
-# Ein geaendertes Client-Secret oder Zertifikat aendert das Pod-Template nicht;
+# Ein geaendertes Admin-Secret oder Zertifikat aendert das Pod-Template nicht;
 # der Pod liest beides nur beim Start. Ohne Neustart liefe er mit dem alten.
 $K -n "${NS}" rollout restart deployment/stratos >/dev/null
 $K -n "${NS}" rollout status deployment/stratos --timeout=3m

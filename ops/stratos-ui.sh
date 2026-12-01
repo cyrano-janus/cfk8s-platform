@@ -12,8 +12,7 @@ $K -n "${NS}" get deploy stratos >/dev/null 2>&1 || {
   echo "   Stratos ist nicht ausgerollt - zuerst make stratos"; exit 1; }
 
 cat <<INFO
-Stratos: https://localhost:${STRATOS_LOCAL_PORT}   (Anmeldung ueber Descope -> UAA, make uaa-descope)
-  Genau diese Adresse benutzen: die UAA leitet nur dorthin zurueck.
+Stratos: https://localhost:${STRATOS_LOCAL_PORT}   (Benutzer admin, Passwort aus stratos/admin.local.yaml)
 
 Endpunkte einmalig registrieren (bleiben auf dem Volume):
 

@@ -110,47 +110,18 @@ spec:
             - name: https
               containerPort: 5443
           env:
-            # Anmeldung ueber die UAA, und dort ueber Descope (ops/uaa-descope.sh
-            # legt Anbieter und Client an). UAA_ENDPOINT und
-            # CONSOLE_ADMIN_SCOPE gesetzt heisst fuer Stratos: Setup
-            # abgeschlossen, kein Einrichtungsassistent (IsSetupComplete).
+            # Lokaler Benutzer statt UAA: ohne eigenen UAA-Client fuer Stratos.
+            # Mit diesen Werten gilt das Setup als abgeschlossen, Stratos
+            # zeigt keinen Einrichtungsassistenten.
             - name: AUTH_ENDPOINT_TYPE
-              value: remote
-            # Fuer den Token-Tausch aus dem Pod heraus. Derselbe Name wie vom
-            # Rechner: CoreDNS im Cluster lenkt *.127-0-0-1.nip.io auf das
-            # Istio-Gateway um.
-            - name: UAA_ENDPOINT
-              value: https://uaa.cf.127-0-0-1.nip.io
-            # Dorthin schickt Stratos den BROWSER (/oauth/authorize). Die
-            # Login-Seite liegt auf login.*, und nur dort kennt die UAA die
-            # Anmeldung ueber externe Anbieter.
-            - name: AUTHORIZATION_ENDPOINT
-              value: https://login.cf.127-0-0-1.nip.io
-            - name: CONSOLE_CLIENT
-              value: stratos
-            - name: CONSOLE_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef: {name: stratos-uaa, key: CONSOLE_CLIENT_SECRET}
-            # Wer diesen Scope im Token traegt, ist Stratos-Admin: Mitglieder
-            # der UAA-Gruppe stratos.admin (stratos_admins in
-            # uaa/descope.local.yaml).
-            - name: CONSOLE_ADMIN_SCOPE
+              value: local
+            - name: LOCAL_USER
+              value: admin
+            - name: LOCAL_USER_SCOPE
               value: stratos.admin
-            # Statt Benutzername und Passwort nur der Knopf "Login" zur UAA;
-            # nosplash ueberspringt auch diesen und leitet gleich weiter.
-            - name: SSO_LOGIN
-              value: "true"
-            - name: SSO_OPTIONS
-              value: nosplash
-            # Nur zurueck auf die eigene Adresse: ohne Liste nimmt Stratos
-            # jede Rueckkehradresse an, die im state-Parameter steht.
-            - name: SSO_ALLOWLIST
-              value: https://localhost:${STRATOS_LOCAL_PORT}/*
-            # Die UAA-Zertifikate stammen von der CA des Upstreams, nicht von
-            # der Plattform-CA (FINDINGS #31) - dieselbe Lage wie beim
-            # Registrieren des CF-Endpunkts in make stratos-ui.
-            - name: SKIP_SSL_VALIDATION
-              value: "true"
+            - name: LOCAL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: stratos-admin, key: LOCAL_USER_PASSWORD}
             # Das Image bringt beide Werte mit, und sie sind oeffentlich
             # (config.properties im Upstream). Mit dem Schluessel werden die
             # Tokens der registrierten Endpunkte verschluesselt - daher eigene

@@ -13,10 +13,6 @@ check "Stratos-Pod verfuegbar" "1" \
 # Oberflaeche eine andere Version, als das Repo behauptet.
 check "Stratos-Image wie in versions.env" "$STRATOS_IMAGE" \
   "\$K -n $STRATOS_NAMESPACE get deploy stratos -o jsonpath='{.spec.template.spec.containers[0].image}'"
-# Die Anmeldung soll ueber die UAA (und dort Descope) laufen. Ein Pod aus
-# einem alten Manifest fiele sonst still auf den lokalen Benutzer zurueck.
-check "Anmeldung ueber die UAA" "remote" \
-  "\$K -n $STRATOS_NAMESPACE get deploy stratos -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"AUTH_ENDPOINT_TYPE\")].value}'"
 check "Zertifikat der Plattform-CA ausgestellt" "True" \
   "\$K -n $STRATOS_NAMESPACE get certificate stratos-tls -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'"
 finish

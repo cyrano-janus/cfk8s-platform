@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stratos entfernen, samt Volume: registrierte Endpunkte und Schluessel
+# Stratos entfernen, samt Volume: Admin, registrierte Endpunkte und Schluessel
 # sind danach weg. Deshalb nur nach Bestaetigung.
 set -euo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a
