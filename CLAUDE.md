@@ -25,16 +25,17 @@ Befund hier ist deshalb eine Aussage über das Zielsystem, kein Hinweis.
 3. **Die CNI steht in `versions.env`, und sie entscheidet mit.** Diese
    Plattform fährt `CNI=calico`. Unter Cilium gilt FINDINGS #32 — eine ASG
    öffnet den Weg einer App zu ihrem Dienst nicht —, unter Calico nicht. Wer
-   umstellt, ändert die Bedeutung von Befunden und muss `make down cf-up`
-   fahren; die Targets `network` und `netz-reparieren` setzen Cilium voraus
-   und sagen es.
+   umstellt, ändert die Bedeutung von Befunden und braucht einen getrennten
+   Neuaufbau; `make cf-up` akzeptiert hier nur Calico. Die Targets `network`
+   und `netz-reparieren` setzen Cilium voraus und sagen es.
 4. **`versions.env` ist die einzige Quelle für Versionen.** Keine Version darf
    irgendwo sonst stehen. Das gilt auch für den Upstream: `CF_KIND_COMMIT`
    pinnt `cloudfoundry/kind-deployment` auf einen Commit, nicht auf einen
    Branch — ein Repo, das seine BOSH-Release-Versionen laufend nachzieht,
    änderte sonst unter uns die Plattform, gegen die wir Befunde protokollieren.
 5. **Cloud Foundry wird nicht nachgebaut.** Alles, was CF selbst betrifft,
-   gehört in den Upstream und wird von hier nur aufgerufen (`cf-up`, `down`).
+   gehört in den Upstream. `cf-up` ruft dessen Charts über Helmfile auf. Die
+   lokale Portbindung wird getrennt gerendert; der Upstream bleibt unverändert.
    Was hier gebaut wird, ist alles daneben: PKI, Operatoren, Broker,
    Registrierung, Prüfungen.
 6. **Kein Ad-hoc-`kubectl apply`/`patch` als Lösung.** Jede Änderung am Cluster
@@ -74,7 +75,11 @@ der beiden Hälften er fällt.
 ## Reihenfolge beim Aufbau
 
 ```
-make cf-up        # Cloud Foundry (Minuten)
+make cf-clone cf-plan
+make cf-node-image
+make cf-up        # nur neuer Cluster, kein Überschreiben
+export CF_HOME="$HOME/.local/state/cfk8s-platform"
+export KUBECONFIG="$CF_HOME/kubeconfig"
 make cf-login
 make deps pki     # cert-manager, Plattform-CA
 make services     # CNPG, RabbitMQ Cluster Operator

@@ -5,7 +5,7 @@ Entwicklungs- und Testplattform für den OSB-Broker aus
 die Operatoren, die der Broker bedient.
 
 Cloud Foundry selbst kommt von
-[`cloudfoundry/kind-deployment`](https://github.com/cloudfoundry/kind-deployment) —
+[`cloudfoundry/k8s-deployment`](https://github.com/cloudfoundry/k8s-deployment) —
 `cloud_controller_ng`, UAA, Diego, gorouter, credhub, loggregator, als
 Helm-Charts auf drei kind-Knoten. Dieses Repo baut das nicht nach, es klont den
 Upstream auf einen gepinnten Commit und ruft ihn auf. Gebaut wird hier alles
@@ -31,8 +31,20 @@ von `upgrade available: yes` auf `no`.
 
 ## Loslegen
 
+Für den lokalen Aufbau unter Linux/amd64 müssen Docker (lokaler Unix-Socket),
+kind, kubectl, Helm 4, Helmfile, CF CLI, yq, jq und crane im `PATH` liegen.
+Die geprüften Versionen stehen in `versions.env`; für den Broker-Bau wird
+zusätzlich Go benötigt. `make cf-up` setzt voraus, dass der Host mindestens
+512 `inotify`-Instanzen pro Benutzer erlaubt (`sysctl -n fs.inotify.max_user_instances`).
+Es ändert keinen Host-Wert selbst.
+
 ```
-make cf-up        # Cloud Foundry (rund 9 Minuten)
+make cf-clone     # gepinnten Upstream holen
+make cf-plan      # nur lokale kind-Konfiguration ansehen
+make cf-node-image # lokales Image prüfen oder aus geprüftem Release bauen
+make cf-up        # nur ein neuer Cluster; ein vorhandener bleibt unverändert
+export CF_HOME="$HOME/.local/state/cfk8s-platform"
+export KUBECONFIG="$CF_HOME/kubeconfig"
 make cf-login
 make deps pki
 make services
@@ -42,6 +54,19 @@ make register
 make security-groups   # sonst erreicht keine App ihren gebundenen Dienst
 make verify
 ```
+
+`CF_STATE_DIR` kann beim Aufbau auf einen anderen privaten Ordner gesetzt
+werden; `CF_HOME` und `KUBECONFIG` für Folgekommandos entsprechend anpassen.
+Anmeldedaten, Zertifikate und Kubeconfig nicht einchecken. Ein bestehender
+Cluster wird mit `make start` gestartet oder mit `make verify` geprüft,
+nicht mit `make cf-up` neu aufgebaut. `make down` ist destruktiv und fragt
+in einem Terminal nach dem Clusternamen.
+
+Die lokale Porttabelle in `cf/loopback-ports.json` speist kind und den
+NodePort-Service. Der Helm-Postrenderer hält den von Istio erzeugten Service
+auf `ClusterIP`; Docker veröffentlicht nur die festgelegten Loopback-Ports.
+Der privilegierte Upstream-Helfer `cloud-provider-kind` bleibt aus. Der
+Aufbau wartet auf die Calico-v3-API, bevor er die Netzwerkregeln installiert.
 
 `make security-groups` ist keine Kür. Cloud Foundry schottet Anwendungen vom
 Service-Netz des Clusters ab; ohne die Gruppe läuft jeder Verbindungsversuch
@@ -156,7 +181,11 @@ Netzweg bleiben offen — siehe [FINDINGS.md](FINDINGS.md) #30 und #31 und
 
 ## Stand
 
-**Stand 2026-11-22.** `kind-deployment` v0.24.0, Calico als CNI, CloudNativePG
+Der aktive lokale Aufbau verwendet `k8s-deployment` v0.26.0 mit Kubernetes
+1.36.7 und Calico als CNI. Die API, eine HTTPS-App-Route, `make verify` und
+der PostgreSQL-Smoke-Test wurden auf dem laufenden Aufbau nachgewiesen.
+
+**Historischer Stand 2026-11-22.** `kind-deployment` v0.24.0, Calico als CNI, CloudNativePG
 1.30.2; die Tags der PostgreSQL-Images 17/18/19 stehen in `versions.env`,
 `make broker-images` reicht sie als Chart-Werte an den Broker durch
 (FINDINGS #37). `make verify`, `make conformance` und `make cf-smoke` laufen

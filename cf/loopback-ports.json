@@ -1,0 +1,8 @@
+{
+  "ports": [
+    {"port": 80, "nodePort": 31080},
+    {"port": 443, "nodePort": 31443},
+    {"port": 2222, "nodePort": 31222}
+  ],
+  "tcpRouteRange": {"start": 32000, "end": 32019}
+}

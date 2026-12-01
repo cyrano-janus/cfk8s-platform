@@ -23,7 +23,9 @@ export
 CTX     := kind-$(KIND_CLUSTER_NAME)
 KUBECTL := kubectl --context $(CTX)
 HELM    := helm --kube-context $(CTX)
-CF_DIR  := cf/kind-deployment
+CF_STATE_DIR ?= $(HOME)/.local/state/cfk8s-platform
+# An existing deployment can select its pinned checkout via this local link.
+CF_DIR ?= $(if $(wildcard $(CF_STATE_DIR)/current-upstream/.git),$(CF_STATE_DIR)/current-upstream,cf/kind-deployment)
 
 # Der Upstream wird ueber diesen Symlink aufgerufen, nicht ueber CF_DIR.
 #
@@ -37,7 +39,7 @@ CF_DIR  := cf/kind-deployment
 #
 # Den Upstream zu patchen scheidet aus: er wird hier aufgerufen, nicht nachgebaut
 # (CLAUDE.md, Regel 4), und ein Patch waere nach dem naechsten cf-clone weg.
-CF_LINK := $(HOME)/.cache/cfk8s-upstream
+CF_LINK ?= $(HOME)/.cache/cfk8s-upstream
 
 # Der Observability-Cluster ist ein ZWEITER Cluster. Jeder Zugriff dorthin
 # nennt seinen eigenen Kontext - dieselbe Regel wie fuer die Plattform, nur
@@ -60,49 +62,43 @@ help:
 
 ## cf-clone: kind-deployment auf den gepinnten Commit klonen
 cf-clone:
-	@if [ ! -d $(CF_DIR)/.git ]; then \
+	@if [ ! -e "$(CF_DIR)/.git" ]; then \
 	   echo ">> klone $(CF_KIND_REPO)"; \
-	   git clone -q $(CF_KIND_REPO) $(CF_DIR); \
+	   mkdir -p -- "$$(dirname -- "$(CF_DIR)")" && git clone -q -- "$(CF_KIND_REPO)" "$(CF_DIR)"; \
 	 fi
-	@cd $(CF_DIR) && git fetch -q origin && git checkout -q $(CF_KIND_COMMIT)
+	@changes=$$(git -C "$(CF_DIR)" status --porcelain --untracked-files=no) || exit 1; \
+	 test -z "$$changes" || { echo 'Upstream hat lokale Änderungen.' >&2; exit 1; }; \
+	 (git -C "$(CF_DIR)" cat-file -e '$(CF_KIND_COMMIT)^{commit}' 2>/dev/null || \
+	  git -C "$(CF_DIR)" fetch -q '$(CF_KIND_REPO)' '$(CF_KIND_COMMIT)') && \
+	 git -C "$(CF_DIR)" checkout -q --detach '$(CF_KIND_COMMIT)'
 	@echo "   $(CF_DIR) auf $(CF_KIND_COMMIT)"
 
 ## cf-link: leerzeichenfreier Pfad auf den Upstream (Begruendung bei CF_LINK)
 cf-link: cf-clone
-	@mkdir -p $(dir $(CF_LINK)); \
-	 ln -sfn "$(CURDIR)/$(CF_DIR)" $(CF_LINK); \
-	 echo "   $(CF_LINK) -> $(CF_DIR)"
+	@mkdir -p -- "$$(dirname -- "$(CF_LINK)")"
+	@ln -sfnT -- "$$(realpath -- "$(CF_DIR)")" "$(CF_LINK)"
+	@echo "   $(CF_LINK) -> $(CF_DIR)"
 
-## cf-tools: Werkzeuge nachlegen, die der Upstream braucht, aber nicht mitbringt
-cf-tools: cf-clone
-	@# Der Upstream installiert kind, kubectl und crane selbst in sein bin/ -
-	@# yq aber nicht, obwohl upload_buildpacks.sh es benutzt. Ohne yq bricht
-	@# `make cf-up` mittendrin ab: der Cluster steht dann, die Buildpacks
-	@# fehlen, und das faellt erst beim ersten `cf push` auf.
-	@if [ ! -x $(CF_DIR)/bin/yq ]; then \
-	   echo ">> yq $(YQ_VERSION) nach $(CF_DIR)/bin"; \
-	   mkdir -p $(CF_DIR)/bin; \
-	   curl -sSL -o $(CF_DIR)/bin/yq \
-	     https://github.com/mikefarah/yq/releases/download/$(YQ_VERSION)/yq_linux_amd64; \
-	   chmod +x $(CF_DIR)/bin/yq; \
-	 else echo "   yq vorhanden"; fi
+## cf-tools: lokale Buildpack-Werkzeuge prüfen und Upstream-Pfad vorbereiten
+cf-tools: cf-link
+	@command -v yq >/dev/null && command -v crane >/dev/null
 
-## cf-up: Cloud Foundry hochziehen (Minuten!) und Buildpacks laden
-cf-up: cf-clone cf-tools cf-link
-	@echo ">> Cloud Foundry auf kind ($(KIND_CLUSTER_NAME))"
-	@# cd statt `make -C`: nur so sieht der Upstream den leerzeichenfreien Pfad.
-	@cd $(CF_LINK) && $(MAKE) up
-	@# Dazwischen die Anmeldung: `bootstrap` legt eine Org an und laedt die
-	@# Buildpacks - beides ueber die cf-CLI, beides ohne Sitzung unmoeglich.
-	@# Der Upstream hat ein login-Target, ruft es aber selbst nicht auf; ohne
-	@# diese Zeile bricht cf-up mit "The token expired, was revoked, or the
-	@# token ID is incorrect" ab - einem Token des VORIGEN Clusters.
-	@$(MAKE) --no-print-directory cf-login
-	@cd $(CF_LINK) && $(MAKE) bootstrap
+## cf-plan: kind-Konfiguration aus dem gepinnten Upstream ausgeben (nur lesend)
+cf-plan:
+	@test "$$(git -C "$(CF_DIR)" rev-parse HEAD 2>/dev/null)" = '$(CF_KIND_COMMIT)' || { echo 'Zuerst make cf-clone ausführen.' >&2; exit 1; }
+	@bash ops/cf-render.sh kind "$(CF_DIR)/kind.yaml"
+
+## cf-node-image: gepinntes lokales Kubernetes-Node-Image prüfen oder bauen
+cf-node-image:
+	@bash ops/cf-node-image.sh
+
+## cf-up: neuen lokalen CF-Cluster anlegen (nur Loopback, nie ersetzen)
+cf-up:
+	@bash ops/cf-up.sh
 
 ## cf-login: bei der CF-API anmelden und Org/Space setzen
 cf-login:
-	@. $(CF_DIR)/temp/secrets.sh; \
+	@. "$(CF_DIR)/temp/secrets.sh" && \
 	 cf login -a $(CF_API) -u ccadmin -p "$$CC_ADMIN_PASSWORD" --skip-ssl-validation >/dev/null
 	@cf create-org $(CF_ORG) >/dev/null 2>&1 || true
 	@cf create-space $(CF_SPACE) -o $(CF_ORG) >/dev/null 2>&1 || true
@@ -116,13 +112,13 @@ cf-buildpack-python: cf-tools
 	@# braucht es genau einen. Version und Image kommen aus der versions.yaml
 	@# des Upstreams, derselben Quelle wie bei `bootstrap`, damit die Staende
 	@# nicht auseinanderlaufen.
-	@cd $(CF_LINK) && \
-	 tag=$$(bin/yq e '.buildpacks.python-buildpack.tag' versions.yaml) && \
-	 image=$$(bin/yq e '.buildpacks.python-buildpack.image' versions.yaml) && \
+	@cd "$(CF_LINK)" && \
+	 tag=$$(yq e '.buildpacks.python-buildpack.tag' versions.yaml) && \
+	 image=$$(yq e '.buildpacks.python-buildpack.image' versions.yaml) && \
 	 mkdir -p temp/buildpacks && \
 	 if [ ! -f temp/buildpacks/python-buildpack-cflinuxfs4-v$$tag.zip ]; then \
 	   echo ">> python-buildpack $$tag exportieren"; \
-	   bin/crane export "$$image:$$tag" - | tar -x -C temp/buildpacks -f -; \
+	   crane export "$$image:$$tag" - | tar -x -C temp/buildpacks -f -; \
 	 fi && \
 	 for stack in cflinuxfs4 cflinuxfs5; do \
 	   zip=temp/buildpacks/python-buildpack-$$stack-v$$tag.zip; \
@@ -143,8 +139,8 @@ cf-staging-disk: cf-tools
 	@# cf/capi-overrides.yaml steht. Die CC-Deployments tragen eine
 	@# checksum/config-Annotation und starten dadurch von selbst neu.
 	@# Begruendung des Werts: in cf/capi-overrides.yaml.
-	@cd $(CF_LINK) && \
-	 ver=$$(bin/yq e '.charts.capi.version' versions.yaml) && \
+	@cd "$(CF_LINK)" && \
+	 ver=$$(yq e '.charts.capi.version' versions.yaml) && \
 	 echo ">> capi $$ver: cloudController.configOverrides" && \
 	 helm --kube-context $(CTX) -n $(CF_SYSTEM_NAMESPACE) upgrade capi \
 	   oci://ghcr.io/cloudfoundry/helm/capi --version $$ver --reuse-values \
@@ -496,9 +492,12 @@ status:
 	@ops/status.sh
 
 ## down: Cluster löschen (alles weg)
-down: cf-clone cf-link
-	@cd $(CF_LINK) && $(MAKE) down
+down:
+	@test -t 0 || { echo 'make down benötigt eine interaktive Bestätigung.' >&2; exit 1; }; \
+	 printf 'Cluster %s samt Daten löschen? Namen zur Bestätigung eingeben: ' '$(KIND_CLUSTER_NAME)'; \
+	 read -r answer && [ "$$answer" = '$(KIND_CLUSTER_NAME)' ] && \
+	 KIND_EXPERIMENTAL_PROVIDER=docker kind delete cluster --name '$(KIND_CLUSTER_NAME)' --kubeconfig "$(CF_STATE_DIR)/kubeconfig"
 
-.PHONY: help cf-clone cf-link cf-up cf-login cf-buildpack-python cf-staging-disk deps pki services broker broker-image broker-crds \
+.PHONY: help cf-clone cf-link cf-plan cf-node-image cf-up cf-login cf-buildpack-python cf-staging-disk deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
         register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down down
