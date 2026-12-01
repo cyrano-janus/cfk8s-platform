@@ -1,0 +1,74 @@
+# nginx auf dem Wirt: der einzige Weg von aussen in die Plattform.
+#
+# Gerendert von make stratos-proxy nach $CF_STATE_DIR/nginx-stratos.conf;
+# ersetzt werden ${STRATOS_PUBLIC_HOST} und ${STRATOS_GATEWAY_HOST}. Die
+# Installation braucht root und steht deshalb als Anleitung im README
+# (Abschnitt "Von aussen"), nicht im Skript.
+#
+# Weitergereicht wird genau EIN Name. Alles andere, was am Istio-Gateway
+# haengt - CF-API, UAA, Apps -, bleibt auf Loopback: wer einen anderen Namen
+# schickt, landet beim default_server von nginx, nicht im Cluster.
+
+# Websockets (Logs, Konsole in Stratos) brauchen die Upgrade-Header; ohne
+# Upgrade-Anfrage bleibt die Verbindung eine normale.
+map $http_upgrade $stratos_connection {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${STRATOS_PUBLIC_HOST};
+
+    # Erneuerung per HTTP-01: ZAP nennt nur dieses Verfahren als automatisch
+    # erneuerbar, deshalb bleibt Port 80 offen - aber nur fuer certbot.
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${STRATOS_PUBLIC_HOST};
+
+    ssl_certificate     /etc/letsencrypt/live/${STRATOS_PUBLIC_HOST}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${STRATOS_PUBLIC_HOST}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    # Der Browser soll nie mehr unverschluesselt anfragen.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        proxy_pass https://127.0.0.1:443;
+        # Das Gateway waehlt die Route nach Host und SNI. Beide tragen den
+        # INTERNEN Namen; der oeffentliche geht als X-Forwarded-Host mit.
+        proxy_set_header Host ${STRATOS_GATEWAY_HOST};
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${STRATOS_GATEWAY_HOST};
+        # Keine Pruefung des Gateway-Zertifikats: die Strecke endet auf
+        # 127.0.0.1 desselben Rechners, und die CA dahinter erzeugt jeder
+        # Neuaufbau von CF neu - eine hinterlegte Kopie liesse nginx danach
+        # still mit 502 antworten.
+        proxy_ssl_verify off;
+
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Real-IP         $remote_addr;
+
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $stratos_connection;
+        # Log-Streams in Stratos bleiben lange offen.
+        proxy_read_timeout 1h;
+        # Die Cookies von oauth2-proxy und Stratos passen nicht immer in die
+        # Standardpuffer; zu kleine Puffer enden in 502.
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+    }
+}

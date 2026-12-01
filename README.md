@@ -143,7 +143,7 @@ war: liegt er in den ersten Minuten nach dem Boot, ist die Komponente gesund
 | `ops/` | Werkzeuge: Katalog abfragen, verwaiste Einträge aufräumen, Konformität, Status |
 | `observability/` | Ein **zweiter** kind-Cluster mit Prometheus und Grafana, der diesen hier misst |
 | `apps/` | Ein **dritter** kind-Cluster für Anwendungen, die Nutzern gehören — er überdauert `make down` |
-| `stratos/` | Stratos-Oberfläche für CF und Kubernetes; `admin.local.yaml` trägt das Passwort und bleibt lokal |
+| `stratos/` | Stratos-Oberfläche für CF und Kubernetes, davor oauth2-proxy (Descope); `admin.local.yaml` und `proxy.local.yaml` tragen Secrets und bleiben lokal |
 | `verify/` | Akzeptanzprüfungen, read-only, Sekunden |
 | `FINDINGS.md` | Das Messprotokoll: Beobachtung, verifizierte Ursache, Vorschlag |
 
@@ -191,6 +191,67 @@ Stratos kann den Cluster lesen, aber nicht ändern, und keine Secrets sehen.
 Das Helm-Chart aus dem Stratos-Repo wird nicht benutzt, weil der Upstream es
 nicht veröffentlicht und es auf veraltete Images zeigt; der Grund steht in
 `versions.env` und in `stratos/stratos.yaml`.
+
+## Von aussen
+
+Cloud Foundry lauscht nur auf `127.0.0.1` und bleibt dabei. Der einzige Weg
+von aussen ist Stratos, und nur nach Anmeldung bei Descope:
+
+```
+Internet ─443─▶ nginx (Wirt, Let's Encrypt) ─▶ 127.0.0.1:443 (Istio-Gateway)
+             ─▶ Route stratos.cf.127-0-0-1.nip.io ─▶ oauth2-proxy ─▶ Stratos
+                                                       │
+                                                       └─ OIDC ─▶ Descope (Flow sign-in)
+```
+
+nginx reicht genau einen Namen weiter. CF-API, UAA und Apps hängen zwar am
+selben Gateway, sind von aussen aber nicht erreichbar. Wer durch den Proxy
+kommt, entscheidet das Descope-Projekt: Selbstregistrierung ist aus, Benutzer
+werden dort angelegt. Danach meldet man sich in Stratos noch mit dem lokalen
+Admin an.
+
+**Einmalig in Descope:** eine föderierte OIDC-App `stratos-proxy` (Client-Typ
+confidential) mit der Redirect-URL `https://<öffentlicher Name>/oauth2/callback`.
+
+**Im Cluster:**
+
+```
+cp stratos/proxy.local.yaml.example stratos/proxy.local.yaml   # Name, Issuer, Client
+make stratos-proxy   # rollt auch Stratos neu aus; schreibt die nginx-Konfiguration
+```
+
+**Auf dem Wirt (root):** Der A-Eintrag des Namens muss auf den Wirt zeigen,
+bevor certbot läuft.
+
+```
+sudo apt install nginx certbot
+# Zertifikat über die Standardseite von nginx (HTTP-01, Port 80):
+sudo certbot certonly --webroot -w /var/www/html -d <öffentlicher Name>
+sudo cp ~/.local/state/cfk8s-platform/nginx-stratos.conf /etc/nginx/sites-available/stratos
+sudo ln -sf /etc/nginx/sites-available/stratos /etc/nginx/sites-enabled/stratos
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+# Nach der Erneuerung muss nginx das neue Zertifikat laden:
+echo 'deploy-hook = systemctl reload nginx' | sudo tee -a /etc/letsencrypt/cli.ini
+```
+
+**Firewall, zweimal.** Die Netzwerk-Firewall im ZapX-Panel steht ab Werk auf
+ACCEPT. Sie ist die eigentliche Grenze, weil Docker veröffentlichte Ports an
+ufw vorbei in iptables einträgt. kind bindet hier zwar nur an `127.0.0.1`,
+aber jeder spätere `docker run -p` ohne Adresse wäre sonst offen.
+
+- ZapX-Panel, Netzwerk-Firewall: 22 (möglichst nur von der eigenen IP), 80
+  und 443 annehmen, alles andere verwerfen.
+- Auf dem Wirt dasselbe noch einmal:
+
+  ```
+  sudo ufw default deny incoming && sudo ufw default allow outgoing
+  sudo ufw allow 22/tcp && sudo ufw allow 'Nginx Full'
+  sudo ufw enable
+  ```
+
+`make verify` prüft, dass der Proxy ohne Anmeldung zu Descope weiterleitet
+statt zu Stratos.
 
 ## Was hier belegt wird — und was nicht
 

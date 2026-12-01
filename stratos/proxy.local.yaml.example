@@ -1,0 +1,18 @@
+# Kopieren nach stratos/proxy.local.yaml und die Werte eintragen.
+# Die Datei ist in .gitignore (*.local.yaml) und gehoert nicht ins Repo:
+# sie traegt das Client-Secret von Descope.
+#
+# Gelesen von ops/stratos-proxy.sh und ops/stratos.sh. Flache
+# "schluessel: wert"-Zeilen, keine Verschachtelung - die Skripte lesen sie
+# ohne YAML-Parser.
+
+# Oeffentlicher Name, unter dem Stratos erreichbar ist. Ein A-Eintrag muss auf
+# den Wirt zeigen, bevor certbot ein Zertifikat holen kann.
+public_host: stratos.example.org
+
+# Descope-Konsole -> Applications -> stratos-proxy (federated OIDC
+# application, Client-Typ confidential). Dort muss als Redirect-URL
+# https://<public_host>/oauth2/callback eingetragen sein.
+oidc_issuer: https://api.descope.com/<PROJEKT-ID>
+client_id: <CLIENT-ID>
+client_secret: <CLIENT-SECRET>

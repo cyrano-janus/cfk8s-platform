@@ -1,5 +1,6 @@
 # Stratos im Cluster cfk8s. Wird von ops/stratos.sh mit envsubst gerendert:
-# ${STRATOS_IMAGE} und ${STRATOS_LOCAL_PORT} kommen aus versions.env, damit
+# ${STRATOS_IMAGE} und ${STRATOS_LOCAL_PORT} kommen aus versions.env (dazu
+# ${STRATOS_ALLOWED_ORIGINS}, berechnet in ops/stratos.sh), damit
 # keine Version zweimal steht (CLAUDE.md, Regel 4).
 #
 # Bewusst KEIN Helm-Chart: das Chart im Stratos-Repo wird nicht
@@ -136,10 +137,11 @@ spec:
               value: /data
             - name: SQLITE_KEEP_DB
               value: "true"
-            # Websockets (Logs, Konsole) pruefen den Origin. Der Browser kommt
-            # ueber den port-forward, also von localhost.
+            # Websockets (Logs, Konsole) pruefen den Origin. Komma-Liste aus
+            # ops/stratos.sh: localhost (port-forward) und, falls eingerichtet,
+            # der oeffentliche Name hinter make stratos-proxy.
             - name: ALLOWED_ORIGINS
-              value: https://localhost:${STRATOS_LOCAL_PORT}
+              value: ${STRATOS_ALLOWED_ORIGINS}
           volumeMounts:
             - name: db
               mountPath: /data

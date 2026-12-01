@@ -41,9 +41,19 @@ fi
 
 $K apply -f stratos/admin.local.yaml >/dev/null
 
-# Nur diese beiden Variablen ersetzen: ein nacktes envsubst nimmt jedes $ im
+# Der Browser kommt ueber den port-forward (localhost) und, wenn make
+# stratos-proxy eingerichtet ist, ueber den oeffentlichen Namen. Beide muessen
+# in ALLOWED_ORIGINS stehen, sonst lehnt Stratos die Websockets ab.
+STRATOS_ALLOWED_ORIGINS="https://localhost:${STRATOS_LOCAL_PORT}"
+if [ -f stratos/proxy.local.yaml ]; then
+  public=$(sed -n 's/^public_host:[[:space:]]*//p' stratos/proxy.local.yaml | head -n1)
+  if [ -n "$public" ]; then STRATOS_ALLOWED_ORIGINS="${STRATOS_ALLOWED_ORIGINS},https://${public}"; fi
+fi
+export STRATOS_ALLOWED_ORIGINS
+
+# Nur diese Variablen ersetzen: ein nacktes envsubst nimmt jedes $ im
 # Manifest mit, auch solche, die keine Variablen sein sollen.
-envsubst '${STRATOS_IMAGE} ${STRATOS_LOCAL_PORT}' < stratos/stratos.yaml | $K apply -f - >/dev/null
+envsubst '${STRATOS_IMAGE} ${STRATOS_LOCAL_PORT} ${STRATOS_ALLOWED_ORIGINS}' < stratos/stratos.yaml | $K apply -f - >/dev/null
 
 $K -n "${NS}" wait --for=condition=Ready certificate/stratos-tls --timeout=2m >/dev/null
 # Ein geaendertes Admin-Secret oder Zertifikat aendert das Pod-Template nicht;

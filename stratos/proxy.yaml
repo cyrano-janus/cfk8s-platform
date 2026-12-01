@@ -1,0 +1,136 @@
+# oauth2-proxy vor Stratos, und die Route am Istio-Gateway dorthin.
+# Wird von ops/stratos-proxy.sh mit envsubst gerendert; ersetzt werden nur
+# ${OAUTH2_PROXY_IMAGE} und ${STRATOS_GATEWAY_HOST} aus versions.env sowie
+# ${STRATOS_PUBLIC_HOST} und ${OIDC_ISSUER} aus stratos/proxy.local.yaml.
+#
+# Der Weg von aussen:
+#   Internet -> nginx auf dem Wirt (443, Let's Encrypt)
+#            -> 127.0.0.1:443 (Istio-Gateway, Loopback wie CF selbst)
+#            -> diese Route -> oauth2-proxy -> Stratos
+# CF bleibt dabei auf Loopback: nginx reicht nur diesen einen Namen weiter.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  namespace: stratos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app: oauth2-proxy
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        # uid des Benutzers "nonroot" im distroless-Image.
+        runAsUser: 65532
+      containers:
+        - name: oauth2-proxy
+          image: ${OAUTH2_PROXY_IMAGE}
+          ports:
+            - name: http
+              containerPort: 4180
+          envFrom:
+            # OAUTH2_PROXY_CLIENT_ID, _CLIENT_SECRET, _COOKIE_SECRET
+            - secretRef: {name: stratos-proxy}
+          env:
+            - name: OAUTH2_PROXY_HTTP_ADDRESS
+              value: 0.0.0.0:4180
+            - name: OAUTH2_PROXY_PROVIDER
+              value: oidc
+            - name: OAUTH2_PROXY_OIDC_ISSUER_URL
+              value: ${OIDC_ISSUER}
+            - name: OAUTH2_PROXY_SCOPE
+              value: openid email profile
+            # PKCE zusaetzlich zum Client-Secret: ein abgefangener Code nuetzt
+            # ohne den Verifier nichts.
+            - name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD
+              value: S256
+            # Fest statt aus dem Host-Header abgeleitet: bei Pod und Gateway
+            # kommt der interne Name an, Descope kennt nur den oeffentlichen.
+            - name: OAUTH2_PROXY_REDIRECT_URL
+              value: https://${STRATOS_PUBLIC_HOST}/oauth2/callback
+            # Wer durchkommt, entscheidet Descope: der Flow sign-in kennt
+            # keine Selbstregistrierung, Benutzer legt man im Projekt an. Eine
+            # zweite Liste hier liefe nur auseinander.
+            - name: OAUTH2_PROXY_EMAIL_DOMAINS
+              value: "*"
+            # Ohne Zwischenseite gleich zu Descope - es gibt nur einen Anbieter.
+            - name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON
+              value: "true"
+            - name: OAUTH2_PROXY_COOKIE_SECURE
+              value: "true"
+            # nginx setzt X-Forwarded-*; ohne diesen Schalter ignoriert der
+            # Proxy sie und sieht jede Anfrage als vom Gateway kommend.
+            - name: OAUTH2_PROXY_REVERSE_PROXY
+              value: "true"
+            - name: OAUTH2_PROXY_UPSTREAMS
+              value: https://stratos.stratos.svc:443/
+            # Stratos bekommt seinen eigenen Namen, nicht den des Gateways.
+            - name: OAUTH2_PROXY_PASS_HOST_HEADER
+              value: "false"
+            # Das Stratos-Zertifikat stammt von der Plattform-CA. Go liest
+            # SSL_CERT_DIR ZUSAETZLICH zum Bundle des Images - die
+            # oeffentlichen CAs fuer Descope bleiben gueltig, und die Strecke
+            # zu Stratos wird geprueft statt uebersprungen.
+            - name: SSL_CERT_DIR
+              value: /platform-ca
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /platform-ca
+              readOnly: true
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+      volumes:
+        # ca.crt aus dem Zertifikat von Stratos: cert-manager legt die CA, die
+        # es ausgestellt hat, mit in das Secret.
+        - name: platform-ca
+          secret:
+            secretName: stratos-tls
+            items:
+              - {key: ca.crt, path: platform-ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-proxy
+  namespace: stratos
+spec:
+  selector:
+    app: oauth2-proxy
+  ports:
+    - name: http
+      port: 4180
+      targetPort: http
+---
+# Am Gateway von CF, weil es schon auf 127.0.0.1:443 lauscht: ein eigener
+# Host-Port braeuchte ein Mapping in der kind-Konfiguration und damit einen
+# Neuaufbau. Der genaue Name schlaegt die Wildcard-Route *.cf.127-0-0-1.nip.io
+# zum gorouter (Gateway API: der spezifischere Hostname gewinnt).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: stratos
+  namespace: stratos
+spec:
+  parentRefs:
+    - name: istio-gateway
+      namespace: cf-system
+      sectionName: https
+  hostnames:
+    - ${STRATOS_GATEWAY_HOST}
+  rules:
+    - backendRefs:
+        - name: oauth2-proxy
+          port: 4180
