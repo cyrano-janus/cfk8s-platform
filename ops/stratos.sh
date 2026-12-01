@@ -51,6 +51,18 @@ if [ -f stratos/proxy.local.yaml ]; then
 fi
 export STRATOS_ALLOWED_ORIGINS
 
+# Die CA des Upstreams fuer die automatische CF-Registrierung. Bei jedem Lauf
+# neu kopiert: ein Neuaufbau von CF erzeugt eine neue, und eine alte Kopie
+# liesse jeden Zugriff auf CF mit x509 scheitern.
+CF_CA="${CF_DIR:-}/temp/certs/ca.crt"
+if [ -n "${CF_DIR:-}" ] && [ -f "$CF_CA" ]; then
+  $K -n "${NS}" create secret generic stratos-cf-ca --from-file=ca.crt="$CF_CA" \
+    --dry-run=client -o yaml | $K apply -f - >/dev/null
+  echo "   CA des Upstreams fuer CF hinterlegt"
+else
+  echo "   WARNUNG: keine CF-CA gefunden (CF_DIR=${CF_DIR:-leer}) - CF wird nicht automatisch registriert"
+fi
+
 # Nur diese Variablen ersetzen: ein nacktes envsubst nimmt jedes $ im
 # Manifest mit, auch solche, die keine Variablen sein sollen.
 envsubst '${STRATOS_IMAGE} ${STRATOS_LOCAL_PORT} ${STRATOS_ALLOWED_ORIGINS}' < stratos/stratos.yaml | $K apply -f - >/dev/null

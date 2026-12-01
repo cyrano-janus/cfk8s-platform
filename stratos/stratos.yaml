@@ -142,6 +142,20 @@ spec:
             # der oeffentliche Name hinter make stratos-proxy.
             - name: ALLOWED_ORIGINS
               value: ${STRATOS_ALLOWED_ORIGINS}
+            # Cloud Foundry registriert Stratos bei der Anmeldung selbst, statt
+            # dass jemand die URL von Hand eintippt (Tippfehler .nip.ip statt
+            # .nip.io kosteten eine Runde). Derselbe Name wie vom Rechner:
+            # CoreDNS lenkt *.127-0-0-1.nip.io im Cluster aufs Gateway.
+            - name: AUTO_REG_CF_URL
+              value: https://api.cf.127-0-0-1.nip.io
+            - name: AUTO_REG_CF_NAME
+              value: cfk8s
+            # Gegen die CA des Upstreams pruefen statt "Skip SSL": laut
+            # Stratos-Quelltext (resolveAutoRegisterCACert) haelt sich capi
+            # nicht an skip-ssl, und ohne CA schluegen alle Lesezugriffe mit
+            # x509 fehl, waehrend der Endpunkt sich verbunden meldet.
+            - name: AUTO_REG_CF_CA_CERT_PATH
+              value: /cf-ca/ca.crt
           volumeMounts:
             - name: db
               mountPath: /data
@@ -150,6 +164,9 @@ spec:
             # Zertifikat der Plattform-CA genau dort liegen.
             - name: tls
               mountPath: /srv/dev-certs
+              readOnly: true
+            - name: cf-ca
+              mountPath: /cf-ca
               readOnly: true
           readinessProbe:
             httpGet: {path: /pp/v1/ping, port: https, scheme: HTTPS}
@@ -171,6 +188,13 @@ spec:
             items:
               - {key: tls.crt, path: pproxy.crt}
               - {key: tls.key, path: pproxy.key}
+        # CA des Upstreams, von ops/stratos.sh aus dem laufenden CF-Aufbau
+        # kopiert. optional: ohne CF startet Stratos trotzdem, nur die
+        # automatische Registrierung scheitert dann mit einer Meldung im Log.
+        - name: cf-ca
+          secret:
+            secretName: stratos-cf-ca
+            optional: true
 ---
 apiVersion: v1
 kind: Service

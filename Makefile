@@ -463,7 +463,7 @@ apps-down:
 
 ## stratos: Stratos-Oberflaeche fuer CF und Kubernetes ausrollen (braucht pki)
 stratos:
-	@ops/stratos.sh
+	@CF_DIR="$(CF_DIR)" ops/stratos.sh
 
 ## stratos-ui: Stratos auf https://localhost:$(STRATOS_LOCAL_PORT) (port-forward, blockiert)
 stratos-ui:
@@ -471,7 +471,7 @@ stratos-ui:
 
 ## stratos-proxy: Stratos von aussen, Teil Cluster - oauth2-proxy (Descope) und Route
 stratos-proxy:
-	@ops/stratos-proxy.sh
+	@CF_DIR="$(CF_DIR)" ops/stratos-proxy.sh
 
 ## host-proxy: nginx und Let's-Encrypt-Zertifikat auf dem Wirt (fragt nach dem sudo-Passwort)
 host-proxy:
