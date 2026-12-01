@@ -1,0 +1,184 @@
+# Stratos im Cluster cfk8s. Wird von ops/stratos.sh mit envsubst gerendert:
+# ${STRATOS_IMAGE} und ${STRATOS_LOCAL_PORT} kommen aus versions.env, damit
+# keine Version zweimal steht (CLAUDE.md, Regel 4).
+#
+# Bewusst KEIN Helm-Chart: das Chart im Stratos-Repo wird nicht
+# veroeffentlicht und zeigt auf veraltete Images. Ein Pod, ein Volume, ein
+# Zertifikat - das traegt ein schlichtes Manifest.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: stratos
+---
+# Die Plattform-CA stellt das Zertifikat aus, nicht das Image. Im Image liegen
+# dev-certs, die jeder kennt; wer die Plattform-CA im Browser vertraut, bekommt
+# so eine Verbindung ohne Warnung (localhost, weil der Zugang ein
+# port-forward ist).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: stratos-tls
+  namespace: stratos
+spec:
+  secretName: stratos-tls
+  issuerRef:
+    name: osb-ca-issuer
+    kind: ClusterIssuer
+  dnsNames:
+    - localhost
+    - stratos.stratos.svc
+  ipAddresses:
+    - 127.0.0.1
+---
+# SQLite auf einem Volume: ohne es waeren der Admin und alle registrierten
+# Endpunkte nach jedem Pod-Neustart weg.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: stratos-db
+  namespace: stratos
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Der Zugang, mit dem Stratos den Cluster cfk8s als Kubernetes-Endpunkt liest.
+# Nur "view": eine Oberflaeche zum Anschauen soll den Cluster nicht aendern
+# koennen, und "view" laesst Secrets bewusst aus.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stratos-viewer
+  namespace: stratos
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: stratos-viewer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: stratos-viewer
+    namespace: stratos
+---
+# Ein langlebiges Token: Stratos speichert es bei der Registrierung des
+# Endpunkts. Ein projiziertes Token liefe nach einer Stunde ab, und der
+# Endpunkt waere still getrennt.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: stratos-viewer-token
+  namespace: stratos
+  annotations:
+    kubernetes.io/service-account.name: stratos-viewer
+type: kubernetes.io/service-account-token
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stratos
+  namespace: stratos
+spec:
+  replicas: 1
+  # Recreate, nicht RollingUpdate: zwei Pods auf derselben SQLite-Datei
+  # (und demselben RWO-Volume) duerfen sich nicht ueberlappen.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: stratos
+  template:
+    metadata:
+      labels:
+        app: stratos
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        # uid/gid des Benutzers "jetstream" im Image; fsGroup macht das
+        # Volume fuer ihn beschreibbar.
+        runAsUser: 2000
+        runAsGroup: 2000
+        fsGroup: 2000
+      containers:
+        - name: stratos
+          image: ${STRATOS_IMAGE}
+          ports:
+            - name: https
+              containerPort: 5443
+          env:
+            # Lokaler Benutzer statt UAA: ohne eigenen UAA-Client fuer Stratos.
+            # Mit diesen Werten gilt das Setup als abgeschlossen, Stratos
+            # zeigt keinen Einrichtungsassistenten.
+            - name: AUTH_ENDPOINT_TYPE
+              value: local
+            - name: LOCAL_USER
+              value: admin
+            - name: LOCAL_USER_SCOPE
+              value: stratos.admin
+            - name: LOCAL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: stratos-admin, key: LOCAL_USER_PASSWORD}
+            # Das Image bringt beide Werte mit, und sie sind oeffentlich
+            # (config.properties im Upstream). Mit dem Schluessel werden die
+            # Tokens der registrierten Endpunkte verschluesselt - daher eigene
+            # Werte aus dem Secret, das ops/stratos.sh einmalig erzeugt.
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef: {name: stratos-keys, key: ENCRYPTION_KEY}
+            - name: SESSION_STORE_SECRET
+              valueFrom:
+                secretKeyRef: {name: stratos-keys, key: SESSION_STORE_SECRET}
+            - name: SQLITE_DB_DIR
+              value: /data
+            - name: SQLITE_KEEP_DB
+              value: "true"
+            # Websockets (Logs, Konsole) pruefen den Origin. Der Browser kommt
+            # ueber den port-forward, also von localhost.
+            - name: ALLOWED_ORIGINS
+              value: https://localhost:${STRATOS_LOCAL_PORT}
+          volumeMounts:
+            - name: db
+              mountPath: /data
+            # Ueberdeckt die dev-certs des Images. Stratos nimmt sie VOR jeder
+            # anderen Zertifikatsangabe (detectTLSCert), deshalb muss das
+            # Zertifikat der Plattform-CA genau dort liegen.
+            - name: tls
+              mountPath: /srv/dev-certs
+              readOnly: true
+          readinessProbe:
+            httpGet: {path: /pp/v1/ping, port: https, scheme: HTTPS}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /pp/v1/ping, port: https, scheme: HTTPS}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: db
+          persistentVolumeClaim:
+            claimName: stratos-db
+        - name: tls
+          secret:
+            secretName: stratos-tls
+            items:
+              - {key: tls.crt, path: pproxy.crt}
+              - {key: tls.key, path: pproxy.key}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stratos
+  namespace: stratos
+spec:
+  selector:
+    app: stratos
+  ports:
+    - name: https
+      port: 443
+      targetPort: https

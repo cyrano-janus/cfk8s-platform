@@ -143,6 +143,7 @@ war: liegt er in den ersten Minuten nach dem Boot, ist die Komponente gesund
 | `ops/` | Werkzeuge: Katalog abfragen, verwaiste Einträge aufräumen, Konformität, Status |
 | `observability/` | Ein **zweiter** kind-Cluster mit Prometheus und Grafana, der diesen hier misst |
 | `apps/` | Ein **dritter** kind-Cluster für Anwendungen, die Nutzern gehören — er überdauert `make down` |
+| `stratos/` | Stratos-Oberfläche für CF und Kubernetes; `admin.local.yaml` trägt das Passwort und bleibt lokal |
 | `verify/` | Akzeptanzprüfungen, read-only, Sekunden |
 | `FINDINGS.md` | Das Messprotokoll: Beobachtung, verifizierte Ursache, Vorschlag |
 
@@ -167,6 +168,29 @@ stirbt, kann über Läufe hinweg nichts aussagen.
 Pods. Der Vorgänger dieses Clusters lief 25 Tage fehlerfrei und maß nichts,
 weil ein ServiceMonitor auf einen Portnamen zeigte, den es nicht gab — alle
 Pods grün, null Ziele, keine Fehlermeldung.
+
+## Anschauen
+
+Stratos zeigt Cloud Foundry und den Cluster `cfk8s` in einer Oberfläche. Es
+ist ein Zusatz: nichts hängt davon ab, und `make verify` überspringt es, wenn
+es fehlt.
+
+```
+cp stratos/admin.local.yaml.example stratos/admin.local.yaml   # Passwort setzen
+make stratos      # braucht make deps pki
+make stratos-ui   # https://localhost:5443, port-forward, gibt die Endpunktdaten aus
+```
+
+Beim ersten Aufruf registriert man die beiden Endpunkte einmal in der
+Oberfläche; `make stratos-ui` nennt dafür die Adressen und das Token. Sie
+liegen danach in SQLite auf einem Volume und überstehen einen Neustart des
+Pods, nicht aber `make down` oder `make stratos-down`.
+
+Der Kubernetes-Zugang ist ein ServiceAccount mit der ClusterRole `view`:
+Stratos kann den Cluster lesen, aber nicht ändern, und keine Secrets sehen.
+Das Helm-Chart aus dem Stratos-Repo wird nicht benutzt, weil der Upstream es
+nicht veröffentlicht und es auf veraltete Images zeigt; der Grund steht in
+`versions.env` und in `stratos/stratos.yaml`.
 
 ## Was hier belegt wird — und was nicht
 
