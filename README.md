@@ -272,6 +272,15 @@ Der aktive lokale Aufbau verwendet `k8s-deployment` v0.26.0 mit Kubernetes
 1.36.7 und Calico als CNI. Die API, eine HTTPS-App-Route, `make verify` und
 der PostgreSQL-Smoke-Test wurden auf dem laufenden Aufbau nachgewiesen.
 
+**Stand 2026-12-01, Stratos von aussen.** Stratos ist unter dem öffentlichen Namen aus `stratos/proxy.local.yaml` (`public_host`) erreichbar: nginx auf dem Wirt
+(Let's Encrypt bis 2027-03-01), davor oauth2-proxy mit Descope (Projekt
+`stratos`, App `stratos-proxy`, Flow `sign-in`), dahinter der lokale
+Stratos-Admin. Anmeldung über Google bei Descope und Weiterreichen an Stratos
+sind von aussen nachgewiesen; CF bleibt auf Loopback, fremde Namen weist nginx
+ab. CF registriert Stratos bei der Anmeldung selbst (`AUTO_REG_CF_URL`) — der
+erste Login danach steht noch aus. Die Descope-App `cf-uaa` bleibt für eine
+spätere cf-CLI-Anmeldung liegen, ist aber an nichts angeschlossen.
+
 **Historischer Stand 2026-11-22.** `kind-deployment` v0.24.0, Calico als CNI, CloudNativePG
 1.30.2; die Tags der PostgreSQL-Images 17/18/19 stehen in `versions.env`,
 `make broker-images` reicht sie als Chart-Werte an den Broker durch
@@ -290,4 +299,9 @@ zurzeit ohne Mandanten.
 | Buildpack-Rauchtest | fehlt; auf echtem CF läuft Staging anders als auf der Vorgängerplattform |
 | `make cf-up` kennt die Staging-Platte nicht | 8 GB für CNB-Staging setzt `make cf-staging-disk` nach dem Aufbau (FINDINGS #36) |
 | `apps`: TLS am Ingress, Grenzen je Mandant | Im Betrieb das Erste, was dazukommt; heute keine ResourceQuota, das Anmeldetoken geht im Klartext über das Docker-Netz |
+| Stratos: CF verbinden ohne Abtippen | `ccadmin`-Passwort ist nicht abtippbar; Vorschlag: CF-Benutzer `admin` mit dem Stratos-Passwort, damit Stratos nach dem Login selbst verbindet — Rechte (voll oder nur Org) offen |
+| Stratos: Kubernetes-Endpunkt verbinden | Token (JWT) ist nicht abtippbar, Stratos kann K8s nicht selbst registrieren; Weg hängt davon ab, wo der Browser läuft |
+| ZapX-Panel-Firewall | steht ab Werk auf ACCEPT; 22/80/443 annehmen, Rest verwerfen — nur im Panel möglich |
+| ufw auf dem Wirt | nicht eingeschaltet: FORWARD auf DROP könnte kind treffen, vorher erproben |
+| Unbekanntes Google-Konto am Flow `sign-in` | sollte abgewiesen werden (reine Anmelde-Aktionen), nicht getestet |
 | `nfsbroker` fängt sich nach einem Neustart nicht | ohne Folge, hier nicht gebraucht (FINDINGS #33) |
