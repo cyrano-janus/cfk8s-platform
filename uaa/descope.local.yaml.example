@@ -1,0 +1,23 @@
+# Kopieren nach uaa/descope.local.yaml und die Werte eintragen.
+# Die Datei ist in .gitignore (*.local.yaml) und gehoert nicht ins Repo:
+# sie traegt das Client-Secret von Descope.
+#
+# Gelesen von ops/uaa-descope.sh. Flache "schluessel: wert"-Zeilen, keine
+# Verschachtelung - das Skript liest sie ohne YAML-Parser, damit auf dem Wirt
+# kein yq vorausgesetzt wird.
+#
+# Woher die Werte kommen: Descope-Konsole -> Applications -> cf-uaa
+# (federated OIDC application, Client-Typ confidential).
+
+# Discovery-URL des Descope-Projekts; die UAA holt daraus Issuer, Endpunkte
+# und Schluessel, statt sie einzeln zu konfigurieren.
+discovery_url: https://api.descope.com/<PROJEKT-ID>/.well-known/openid-configuration
+
+client_id: <CLIENT-ID>
+client_secret: <CLIENT-SECRET>
+
+# UAA-Benutzernamen (die E-Mail-Adresse aus Descope), die Stratos-Admin werden.
+# Komma-getrennt, leer erlaubt. Ein Benutzer entsteht in der UAA erst bei
+# seiner ersten Anmeldung - wer noch nie angemeldet war, wird beim naechsten
+# Lauf von make uaa-descope aufgenommen.
+stratos_admins:

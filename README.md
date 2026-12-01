@@ -143,7 +143,8 @@ war: liegt er in den ersten Minuten nach dem Boot, ist die Komponente gesund
 | `ops/` | Werkzeuge: Katalog abfragen, verwaiste Einträge aufräumen, Konformität, Status |
 | `observability/` | Ein **zweiter** kind-Cluster mit Prometheus und Grafana, der diesen hier misst |
 | `apps/` | Ein **dritter** kind-Cluster für Anwendungen, die Nutzern gehören — er überdauert `make down` |
-| `stratos/` | Stratos-Oberfläche für CF und Kubernetes; `admin.local.yaml` trägt das Passwort und bleibt lokal |
+| `stratos/` | Stratos-Oberfläche für CF und Kubernetes; Anmeldung über die UAA |
+| `uaa/` | Descope als Anmeldung in der UAA; `descope.local.yaml` trägt das Client-Secret und bleibt lokal |
 | `verify/` | Akzeptanzprüfungen, read-only, Sekunden |
 | `FINDINGS.md` | Das Messprotokoll: Beobachtung, verifizierte Ursache, Vorschlag |
 
@@ -176,10 +177,19 @@ ist ein Zusatz: nichts hängt davon ab, und `make verify` überspringt es, wenn
 es fehlt.
 
 ```
-cp stratos/admin.local.yaml.example stratos/admin.local.yaml   # Passwort setzen
+cp uaa/descope.local.yaml.example uaa/descope.local.yaml   # Werte aus der Descope-Konsole
+make uaa-descope  # Anbieter "descope" und Client "stratos" in der UAA
 make stratos      # braucht make deps pki
 make stratos-ui   # https://localhost:5443, port-forward, gibt die Endpunktdaten aus
 ```
+
+Angemeldet wird über Descope: Stratos schickt den Browser zur UAA, die UAA
+weiter zu Descope (Flow `sign-in`, keine Selbstregistrierung — Benutzer legt
+man im Descope-Projekt an). Bei der ersten Anmeldung legt die UAA den Benutzer
+mit seiner E-Mail als Namen an. Stratos-Admin wird, wer in
+`stratos_admins` steht; nach dessen erster Anmeldung `make uaa-descope` erneut.
+In Descope muss für die App `cf-uaa` die Redirect-URL
+`https://login.cf.127-0-0-1.nip.io/login/callback/descope` eingetragen sein.
 
 Beim ersten Aufruf registriert man die beiden Endpunkte einmal in der
 Oberfläche; `make stratos-ui` nennt dafür die Adressen und das Token. Sie
