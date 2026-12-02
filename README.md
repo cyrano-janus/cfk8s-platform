@@ -277,8 +277,8 @@ der PostgreSQL-Smoke-Test wurden auf dem laufenden Aufbau nachgewiesen.
 `stratos`, App `stratos-proxy`, Flow `sign-in`), dahinter der lokale
 Stratos-Admin. Anmeldung über Google bei Descope und Weiterreichen an Stratos
 sind von aussen nachgewiesen; CF bleibt auf Loopback, fremde Namen weist nginx
-ab. CF registriert Stratos bei der Anmeldung selbst (`AUTO_REG_CF_URL`) — der
-erste Login danach steht noch aus. Die Descope-App `cf-uaa` bleibt für eine
+ab. CF registriert Stratos bei der Anmeldung selbst (`AUTO_REG_CF_URL`); am
+2026-12-02 von aussen nachgewiesen — nach dem Login steht CF in Stratos. Die Descope-App `cf-uaa` bleibt für eine
 spätere cf-CLI-Anmeldung liegen, ist aber an nichts angeschlossen.
 
 **Historischer Stand 2026-11-22.** `kind-deployment` v0.24.0, Calico als CNI, CloudNativePG
