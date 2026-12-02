@@ -20,8 +20,11 @@ Endpunkte einmalig registrieren (bleiben auf dem Volume):
     URL:  https://api.cf.127-0-0-1.nip.io
           Dieselbe Adresse wie vom Rechner aus: CoreDNS im Cluster lenkt
           *.127-0-0-1.nip.io auf das Istio-Gateway um.
-    "Skip SSL validation" ankreuzen - die CF-Zertifikate stammen aus dem
-    Upstream, nicht von der Plattform-CA (vgl. FINDINGS #31).
+    "Skip SSL validation" NICHT ankreuzen - Stratos' CAPI-Client ignoriert
+    es und prueft nur gegen eine CA am Endpunkt. Die CF-Zertifikate stammen
+    aus dem Upstream, nicht von der Plattform-CA (vgl. FINDINGS #31); nach
+    dem Registrieren traegt make stratos-cf-ca deren CA nach, ohne
+    Einfuegen im Browser.
     Verbinden mit dem CF-Admin (dieselben Daten wie bei make cf-login).
 
   Kubernetes (Cluster ${KIND_CLUSTER_NAME})
