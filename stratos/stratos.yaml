@@ -45,8 +45,8 @@ spec:
       storage: 1Gi
 ---
 # Der Zugang, mit dem Stratos den Cluster cfk8s als Kubernetes-Endpunkt liest.
-# Nur "view": eine Oberflaeche zum Anschauen soll den Cluster nicht aendern
-# koennen, und "view" laesst Secrets bewusst aus.
+# "view" plus stratos-cluster-reader (unten): eine Oberflaeche zum Anschauen
+# soll den Cluster nicht aendern koennen - nur get/list/watch, auch auf Secrets.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -69,15 +69,19 @@ subjects:
 # "view" ist fuer Namespaces gedacht und laesst alles Clusterweite aus. Die
 # Seiten von Stratos fuer Knoten, Volumes, Storage-Klassen und RBAC endeten
 # damit in "cfk8s failed to load" (403 im Log). Diese Rolle ergaenzt genau
-# diese Ressourcen, nur lesend. Secrets bleiben weiter aussen vor - auch die
-# Helm-Ansicht, die Releases aus Secrets liest, bleibt deshalb leer.
+# diese Ressourcen, nur lesend.
+#
+# Secrets lesen ist eine bewusste Entscheidung des Nutzers (2026-12-02): Helm
+# legt seine Releases als Secrets ab, ohne sie bleibt die Helm-Ansicht leer.
+# Preis: wer an Stratos vorbeikommt (Descope-Login, dann Stratos-Admin),
+# sieht alle Secrets des Clusters, auch Passwoerter und Schluessel.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: stratos-cluster-reader
 rules:
   - apiGroups: [""]
-    resources: [nodes, persistentvolumes]
+    resources: [nodes, persistentvolumes, secrets]
     verbs: [get, list, watch]
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]

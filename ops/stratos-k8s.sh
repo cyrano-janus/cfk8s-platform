@@ -6,8 +6,8 @@
 # tausend Zeichen, das im Browser hier weder eingefuegt noch abgetippt werden
 # kann.
 #
-# Nur Lesen: stratos-viewer hat die ClusterRole "view" (stratos/stratos.yaml),
-# Secrets bleiben unsichtbar, aendern geht nicht.
+# Nur Lesen: stratos-viewer hat "view" und stratos-cluster-reader
+# (stratos/stratos.yaml) - lesen auch Secrets, aendern geht nicht.
 #
 # Idempotent: ein vorhandener Endpunkt wird nicht doppelt registriert; das
 # Verbinden ersetzt das gespeicherte Token durch dasselbe.
