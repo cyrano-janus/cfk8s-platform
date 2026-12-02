@@ -66,6 +66,39 @@ subjects:
     name: stratos-viewer
     namespace: stratos
 ---
+# "view" ist fuer Namespaces gedacht und laesst alles Clusterweite aus. Die
+# Seiten von Stratos fuer Knoten, Volumes, Storage-Klassen und RBAC endeten
+# damit in "cfk8s failed to load" (403 im Log). Diese Rolle ergaenzt genau
+# diese Ressourcen, nur lesend. Secrets bleiben weiter aussen vor - auch die
+# Helm-Ansicht, die Releases aus Secrets liest, bleibt deshalb leer.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: stratos-cluster-reader
+rules:
+  - apiGroups: [""]
+    resources: [nodes, persistentvolumes]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings, roles, rolebindings]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: stratos-cluster-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: stratos-cluster-reader
+subjects:
+  - kind: ServiceAccount
+    name: stratos-viewer
+    namespace: stratos
+---
 # Ein langlebiges Token: Stratos speichert es bei der Registrierung des
 # Endpunkts. Ein projiziertes Token liefe nach einer Stunde ab, und der
 # Endpunkt waere still getrennt.
