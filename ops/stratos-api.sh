@@ -1,5 +1,5 @@
 # Gemeinsamer Teil fuer Skripte, die Stratos ueber seine API einrichten
-# (ops/stratos-cf-ca.sh, ops/stratos-k8s.sh). Wird mit `.` eingebunden, nicht
+# (ops/stratos-cf.sh, ops/stratos-k8s.sh). Wird mit `.` eingebunden, nicht
 # ausgefuehrt.
 #
 # Warum ueber die API und nicht ueber die Oberflaeche: CA-Zertifikate und

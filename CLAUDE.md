@@ -91,6 +91,20 @@ make verify       # read-only, Sekunden
 make conformance  # legt eine echte Instanz an, Minuten
 ```
 
+Optional danach die Oberfläche, in dieser Reihenfolge (README „Anschauen“,
+„Von aussen“):
+
+```
+make stratos            # braucht pki und die CA des laufenden CF
+make stratos-proxy      # Zugang von aussen, Teil Cluster
+make host-proxy         # Zugang von aussen, Teil Wirt (fragt nach sudo)
+make stratos-cf stratos-k8s   # Endpunkte über die API, nie über die Oberfläche
+make verify
+```
+
+`observability` und `apps` sind eigene Cluster mit eigener Reihenfolge und
+hängen nicht an diesem Ablauf.
+
 ## Prüfen
 
 `make verify` ist read-only und läuft in Sekunden — es gehört nach jeder

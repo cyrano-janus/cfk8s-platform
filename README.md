@@ -55,6 +55,23 @@ make security-groups   # sonst erreicht keine App ihren gebundenen Dienst
 make verify
 ```
 
+Danach, optional, die Oberfläche — erst im Cluster, dann auf dem Wirt, zuletzt
+die Endpunkte (Abschnitte „Anschauen“ und „Von aussen“):
+
+```
+cp stratos/admin.local.yaml.example stratos/admin.local.yaml   # Passwort setzen
+cp stratos/proxy.local.yaml.example stratos/proxy.local.yaml   # nur für den Zugang von aussen
+make stratos           # braucht deps pki und ein laufendes CF (dessen CA)
+make stratos-proxy     # nur für den Zugang von aussen
+make host-proxy        # Wirt, root; nur für den Zugang von aussen
+make stratos-cf        # CF registrieren, CA hinterlegen, als ccadmin verbinden
+make stratos-k8s       # Cluster cfk8s registrieren und verbinden
+make verify
+```
+
+Die Cluster `observability` und `apps` sind davon unabhängig und haben ihre
+eigene Reihenfolge (Abschnitt „Messen“, [`apps/README.md`](apps/README.md)).
+
 `CF_STATE_DIR` kann beim Aufbau auf einen anderen privaten Ordner gesetzt
 werden; `CF_HOME` und `KUBECONFIG` für Folgekommandos entsprechend anpassen.
 Anmeldedaten, Zertifikate und Kubeconfig nicht einchecken. Ein bestehender
@@ -178,16 +195,24 @@ es fehlt.
 ```
 cp stratos/admin.local.yaml.example stratos/admin.local.yaml   # Passwort setzen
 make stratos      # braucht make deps pki
-make stratos-ui   # https://localhost:5443, port-forward, gibt die Endpunktdaten aus
+make stratos-cf   # CF-Endpunkt: registrieren, CA, als ccadmin verbinden
+make stratos-k8s  # Kubernetes-Endpunkt: registrieren, mit Token verbinden
+make stratos-ui   # https://localhost:5443, port-forward
 ```
 
-Beim ersten Aufruf registriert man die beiden Endpunkte einmal in der
-Oberfläche; `make stratos-ui` nennt dafür die Adressen und das Token. Sie
-liegen danach in SQLite auf einem Volume und überstehen einen Neustart des
-Pods, nicht aber `make down` oder `make stratos-down`.
+Die Endpunkte richtet niemand in der Oberfläche ein. Von Hand registriert
+fehlte dem CF-Endpunkt die CA — Stratos' CAPI-Client ignoriert „Skip SSL
+validation“, und der Marketplace meldete „endpoint is unreachable“ —, und das
+Token des Clusters lässt sich im Browser nicht einfügen. Die Endpunkte liegen
+in SQLite auf einem Volume und überstehen einen Neustart des Pods, nicht aber
+`make down` oder `make stratos-down`; danach beide Targets erneut.
 
-Der Kubernetes-Zugang ist ein ServiceAccount mit der ClusterRole `view`:
-Stratos kann den Cluster lesen, aber nicht ändern, und keine Secrets sehen.
+Der Kubernetes-Zugang ist ein ServiceAccount mit `view` und der ClusterRole
+`stratos-cluster-reader`: Stratos liest den Cluster einschließlich Knoten,
+Volumes, RBAC **und Secrets** (Helm legt Releases als Secrets ab), ändern
+kann es nichts. Wer durch Descope- und Stratos-Anmeldung kommt, sieht damit
+alle Secrets des Clusters — eine bewusste Entscheidung, Begründung in
+`stratos/stratos.yaml`.
 Das Helm-Chart aus dem Stratos-Repo wird nicht benutzt, weil der Upstream es
 nicht veröffentlicht und es auf veraltete Images zeigt; der Grund steht in
 `versions.env` und in `stratos/stratos.yaml`.
