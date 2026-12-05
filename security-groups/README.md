@@ -18,6 +18,12 @@ Der `policy-agent` übersetzt sie in eine `NetworkPolicy` (projectcalico.org) im
 Namespace `cf-workloads`, benannt nach der ASG-GUID, und behält dabei die
 Adressen bei, die hier stehen.
 
+**Ohne `policy-agent` keine Wirkung.** Der Upstream führt ihn als optional.
+cf-up installiert ihn gezielt (`ops/cf-networking.sh`). Fehlt er, bleibt die
+Gruppe ein Eintrag im Cloud Controller, und `cf security-groups` zeigt sie
+trotzdem als gebunden (FINDINGS #38). `make verify` meldet einen fehlenden
+Agenten, `make asg-probe` misst den Weg selbst.
+
 **Unter Cilium reicht sie nicht.** Dort wird `toCIDR` nur für Ziele *außerhalb*
 des Clusters ausgewertet; ein Ziel mit Cluster-Identität matcht es nie, und die
 ASG-Übersetzung von Cloud Foundry kennt nur CIDRs. Für diesen Fall liegt in

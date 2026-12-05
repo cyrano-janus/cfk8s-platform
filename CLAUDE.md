@@ -77,7 +77,8 @@ der beiden Hälften er fällt.
 ```
 make cf-clone cf-plan
 make cf-node-image
-make cf-up        # nur neuer Cluster, kein Überschreiben
+make cf-up        # nur neuer Cluster, kein Überschreiben; ein älterer holt
+                  # den policy-agent mit make cf-networking nach (FINDINGS #38)
 export CF_HOME="$HOME/.local/state/cfk8s-platform"
 export KUBECONFIG="$CF_HOME/kubeconfig"
 make cf-login
@@ -89,6 +90,7 @@ make register     # bei CF registrieren, Pläne freigeben
 make security-groups  # sonst erreicht keine App ihren gebundenen Dienst
 make verify       # read-only, Sekunden
 make conformance  # legt eine echte Instanz an, Minuten
+make asg-probe    # traegt die ASG im Netz? Minuten (FINDINGS #38)
 ```
 
 Optional danach die Oberfläche, in dieser Reihenfolge (README „Anschauen“,

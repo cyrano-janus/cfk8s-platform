@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Traegt die Application Security Group im Netz, oder steht sie nur im Cloud
+# Controller? Aufruf ueber `make asg-probe` (Minuten: legt eine echte
+# Datenbank an).
+#
+# WOZU, WENN `make verify` SCHON DEN POLICY-AGENT PRUEFT
+#
+# verify sieht, ob die Teile laufen. Ob sie zusammen einen Weg oeffnen - und
+# einen anderen geschlossen halten -, sieht nur eine Anwendung, die es
+# versucht. Genau diese Luecke hat Issue #1 offengelegt: die ASG war gebunden,
+# CF meldete alles gruen, und keine App erreichte ihre Datenbank.
+#
+# ZWEI RICHTUNGEN
+#
+# - Erlaubt: die Probe erreicht die gebundene PostgreSQL-Instanz auf 5432. Das
+#   deckt die Regel in security-groups/backing-services.json.
+# - Gesperrt: dieselbe Probe erreicht den Kubernetes-API-Service auf 443
+#   NICHT. Er liegt im selben Service-Netz, aber auf einem Port, den keine
+#   Regel freigibt. Ohne diese Gegenprobe hiesse "erreichbar" auch "alles ist
+#   offen" - und eine breite Egress-Freigabe sahe genauso gruen aus wie die
+#   enge Regel.
+#
+# Die Gegenprobe kommt als user-provided service herein, damit die Probe sie
+# auf demselben Weg liest wie die echte Bindung: aus VCAP_SERVICES, ohne einen
+# Sonderfall im Programm.
+#
+# WAS NICHT AUSGEGEBEN WIRD
+#
+# Keine Binding-Werte: weder URI noch Host noch Adresse. Die Probe schreibt
+# ihre Befunde roh ins Anwendungslog; dieses Skript liest daraus nur, ob
+# aufgeloest und ob erreicht wurde, und die Art des Fehlers.
+set -uo pipefail
+cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
+
+# Ein eigener Space, damit die Probe nichts beruehrt, was in CF_SPACE laeuft,
+# und ein Abbruch dort keine Reste hinterlaesst.
+SPACE="${ASG_PROBE_SPACE:-asg-probe}"
+APP=db-probe
+DB=asg-probe-db
+GEGEN=asg-probe-gegen
+ANGEBOT=cnpg-postgresql
+PLAN=small
+# kubernetes.default ist in jedem Cluster da und nimmt auf 443 an. Wird die
+# Verbindung erlaubt, kommt sie also zustande - ein Timeout ist dann wirklich
+# eine Sperre und kein fehlender Dienst.
+GEGEN_ZIEL='{"fqdn-uri":"tcp://kubernetes.default.svc.cluster.local:443"}'
+
+abraeumen() {
+  cf target -o "$CF_ORG" -s "$SPACE" >/dev/null 2>&1 || return 0
+  cf delete "$APP" -f >/dev/null 2>&1
+  cf delete-service "$GEGEN" -f >/dev/null 2>&1
+  cf delete-service "$DB" -f --wait >/dev/null 2>&1
+}
+zurueck() {
+  abraeumen
+  # Die CF-Sitzung ist geteilt; wer danach `cf push` tippt, soll im
+  # gewohnten Space landen, nicht im leeren der Probe.
+  cf target -o "$CF_ORG" -s "$CF_SPACE" >/dev/null 2>&1
+}
+trap zurueck EXIT
+
+echo "ASG-Probe (Minuten)"
+cf target >/dev/null 2>&1 || { fail "keine CF-Sitzung" "vorher: make cf-login"; finish; }
+cf create-space "$SPACE" -o "$CF_ORG" >/dev/null 2>&1
+cf target -o "$CF_ORG" -s "$SPACE" >/dev/null || { fail "Space $SPACE nicht erreichbar"; finish; }
+abraeumen
+
+# Fertig gebaut pushen (Begruendung im manifest.yml der Probe).
+( cd samples/db-probe && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/db-probe . ) \
+  || { fail "db-probe bauen" "go build schlug fehl"; finish; }
+
+cf create-service "$ANGEBOT" "$PLAN" "$DB" --wait >/dev/null 2>&1 \
+  || { fail "cf create-service $ANGEBOT $PLAN"; finish; }
+cf create-user-provided-service "$GEGEN" -p "$GEGEN_ZIEL" >/dev/null 2>&1 \
+  || { fail "Gegenprobe anlegen"; finish; }
+
+# Erst binden, dann starten: die Probe misst einmal beim Start, und erst ein
+# Start holt neue ASGs ab (security-groups/README.md).
+cf push -f samples/db-probe/manifest.yml -p samples/db-probe/dist --no-route --no-start >/dev/null 2>&1 \
+  || { fail "cf push $APP"; finish; }
+cf bind-service "$APP" "$DB" --wait >/dev/null 2>&1 || { fail "cf bind-service $DB"; finish; }
+cf bind-service "$APP" "$GEGEN" >/dev/null 2>&1 || { fail "cf bind-service $GEGEN"; finish; }
+cf start "$APP" >/dev/null 2>&1
+
+# Der Health Check haengt nicht an der Messung. Startet die Probe nicht, ist
+# das ein anderer Befund als ein gesperrter Netzweg, und der Lauf sagt es.
+check "Probe laeuft (HTTP-Health-Check unabhaengig vom Netzweg)" "running" \
+  "cf curl \"/v3/apps/\$(cf app $APP --guid)/processes/web/stats\" | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"resources\"][0][\"state\"].lower())'"
+
+# Die Messung steht im Log, sobald die Instanz einmal gestartet ist; der
+# Loggregator liefert sie mit etwas Verzug aus.
+befunde=""
+for _ in $(seq 1 12); do
+  befunde=$(cf logs "$APP" --recent 2>/dev/null | sed -n 's/.*PROBE \({.*}\)$/\1/p')
+  [ "$(printf '%s\n' "$befunde" | grep -c .)" -ge 2 ] && break
+  sleep 5
+done
+
+# Aus dem rohen Befund nur Status und Fehlerart; Adressen bleiben im Log der
+# Anwendung (siehe Kopf).
+status() { # status <dienst> -> "aufgeloest=.. erreichbar=.. art=.."
+  printf '%s\n' "$befunde" | python3 -c '
+import json,sys
+want=sys.argv[1]
+for line in sys.stdin:
+    try: b=json.loads(line)
+    except Exception: continue
+    if b.get("dienst")!=want: continue
+    f=b.get("fehler","")
+    art=("timeout" if "timeout" in f else "abgewiesen" if "refused" in f
+         else "dns" if f.startswith("Namensaufloesung") else "-" if not f else "anders")
+    print("aufgeloest=%s erreichbar=%s art=%s" % (str(b.get("aufgeloest")).lower(), str(b.get("erreichbar")).lower(), art))
+    break' "$1"
+}
+
+check "erlaubt: gebundene Datenbank auf 5432 erreichbar" "aufgeloest=true erreichbar=true art=-" \
+  "status $DB"
+check "gesperrt: Kubernetes-API auf 443 bleibt zu (keine breite Freigabe)" "aufgeloest=true erreichbar=false art=timeout" \
+  "status $GEGEN"
+
+# Die Policy ist das, was Calico tatsaechlich durchsetzt. Sie entsteht nur,
+# solange eine App im Space laeuft - deshalb hier und nicht in verify.
+asg=$(cf curl "/v3/security_groups?names=backing-services" 2>/dev/null \
+  | python3 -c 'import json,sys; r=json.load(sys.stdin)["resources"]; print(r[0]["guid"] if r else "")' 2>/dev/null)
+# Ohne GUID passte der Teilstring auf jede Ausgabe; das waere ein gruener
+# Check ueber nichts.
+if [ -z "$asg" ]; then
+  fail "policy-agent hat die ASG in eine Calico-Policy uebersetzt" "ASG backing-services fehlt - make security-groups"
+else
+  # cf-workloads ist der Workload-Namespace des Upstreams (values.yaml.gotmpl).
+  contains "policy-agent hat die ASG in eine Calico-Policy uebersetzt" "$asg" \
+    "\$K -n cf-workloads get networkpolicies.projectcalico.org -o name"
+fi
+
+finish

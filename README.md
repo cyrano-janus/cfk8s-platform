@@ -89,6 +89,10 @@ Aufbau wartet auf die Calico-v3-API, bevor er die Netzwerkregeln installiert.
 Service-Netz des Clusters ab; ohne die Gruppe läuft jeder Verbindungsversuch
 einer App zu ihrer Datenbank in einen `i/o timeout`. Gemessen mit
 `samples/db-probe`: mit Gruppe 3 ms, ohne Gruppe fünf Sekunden bis zum Timeout.
+Die Gruppe wirkt nur, wenn der `policy-agent` sie in eine Calico-Policy
+übersetzt. `make cf-up` installiert ihn, ein älterer Cluster holt ihn mit
+`make cf-networking` nach. Ob der Weg wirklich offen ist und ein anderer zu
+bleibt, prüft `make asg-probe` über eine echte App (FINDINGS #38).
 
 **Unter Cilium reicht die Gruppe nicht** — dort prüft die CNI gegen die
 Endpunkt-Identität des Ziel-Pods, und eine CIDR-Regel trifft die nie. Für

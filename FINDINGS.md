@@ -984,6 +984,10 @@ nächster Ausbau dieser Plattform, kein Mangel des Brokers.
 > nicht — dort traegt die Application Security Group, und die Umgehung
 > entfaellt. Gemessen am Ende dieses Abschnitts. Diese Plattform faehrt seit
 > dem 2026-09-23 Calico (`CNI` in `versions.env`).
+>
+> Unter Calico gilt das nur, solange der `policy-agent` laeuft. Zwischen dem
+> 2026-12-01 und dem 2026-12-05 lief er nicht, und die ASG trug auch unter
+> Calico nicht (#38).
 
 Der erste echte Konsument — das Lernspiel — bindet eine `cnpg-postgresql`-Instanz
 und kommt nicht an sie heran:
@@ -1643,3 +1647,46 @@ Rollout), bei drei Instanzen rollierend mit Switchover, bei einer Instanz als
 Neustart ohne Switchover. Unter einer Minute, aber nicht null: ein
 Operator-Update ist auf dieser Plattform ein Wartungsvorgang für alle
 Datenbanken.
+
+---
+
+## #38 — Der Loopback-Aufbau liess den policy-agent weg, und die ASG wirkte nicht
+
+Aufgenommen am 2026-12-05 aus Issue #1 im Repo.
+
+> **Geltung:** Betrifft diese Entwicklungsplattform, nicht Cloud Foundry und
+> nicht den Broker. Eine Aussage über das Zielsystem folgt daraus nicht. Es
+> ist die Hälfte „Betrieb“ der Unterscheidung in CLAUDE.md, und zwar die
+> dieser Plattform, nicht die von TAS.
+
+**Beobachtung:** Eine CF-App startet, ihr HTTP-Health-Check antwortet, aber
+die gebundene PostgreSQL-Instanz erreicht sie nicht: Name aufgelöst, TCP 5432
+im Timeout. `make verify` war grün, `cf security-groups` zeigte
+`backing-services` global gebunden. Gemessen mit `make asg-probe`:
+
+| Zustand | DB 5432 | K8s-API 443 (Gegenprobe) | Calico-Policy in `cf-workloads` |
+|---|---|---|---|
+| vorher (ohne policy-agent) | Timeout | Timeout | keine |
+| nach `make cf-networking` | erreichbar | Timeout | vorhanden, nach ASG-GUID |
+
+**Ursache, verifiziert:** `ops/cf-up.sh` setzt seit `6d26429` (2026-12-01)
+`INSTALL_OPTIONAL_COMPONENTS=false`. Im Upstream (`helmfile.yaml.gotmpl`)
+hängen `cf-networking` und `policy-agent` an genau diesem Schalter. Ohne den
+Agenten übersetzt niemand die ASG in eine `NetworkPolicy`, und die
+`GlobalNetworkPolicy` `public-networks` des Upstreams sperrt das Service-Netz.
+Die Messung in #32 vom 2026-09-23 lief noch mit Agent. Deshalb war dort von
+diesem Fehler nichts zu sehen.
+
+**Behebung:** `ops/cf-networking.sh` (`make cf-networking`) installiert genau
+diese zwei Releases mit `INSTALL_OPTIONAL_COMPONENTS=true` nach, so wie es
+cf-up schon für credhub tat. cf-up ruft das Skript auf, und ein bestehender
+Cluster zieht es ohne Neuaufbau nach. Ein zweiter Lauf erzeugt dieselben
+Manifeste und startet keine Pods neu. Der postsync-Hook des Upstreams leitet
+dabei einmalig `apps.internal` in CoreDNS an bosh-dns weiter.
+
+**Warum es grün aussah:** verify prüfte unter Calico nur die Bindung der ASG,
+nicht ihre Übersetzung. Jetzt prüft `verify/05-broker.sh` zusätzlich, dass
+`policy-server` und `policy-agent` bereit sind. `make asg-probe` prüft beide
+Richtungen über eine echte App: Der erlaubte Weg geht auf, ein nicht
+freigegebener Port im selben Netz bleibt zu. Ohne die zweite Richtung sähe
+eine breite Egress-Freigabe genauso grün aus wie die enge Regel.

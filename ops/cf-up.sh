@@ -85,6 +85,10 @@ done
 "${hf[@]}" sync --post-renderer cf-loopback
 INSTALL_OPTIONAL_COMPONENTS=true "${hf[@]}" --selector name=credhub sync --post-renderer cf-loopback
 "${k[@]}" -n cf-system rollout status deployment/credhub --timeout=150s
+# Ohne policy-agent bleibt jede ASG ein Eintrag im Cloud Controller ohne
+# Wirkung im Netz (Issue #1). Eigenes Skript, damit ein bestehender Cluster
+# dasselbe ueber `make cf-networking` nachziehen kann.
+bash "$repo/ops/cf-networking.sh"
 "${k[@]}" -n cf-system get svc istio-gateway-istio -o json | jq -e '.spec.type=="ClusterIP"' >/dev/null
 "${k[@]}" -n cf-system get endpointslices -l kubernetes.io/service-name=cf-loopback-ingress -o json | jq -e 'any(.items[].endpoints[]?; .conditions.ready==true)' >/dev/null
 curl --noproxy '*' -fsS --cacert temp/certs/ca.crt --retry 20 --retry-all-errors --retry-delay 4 --max-time 8 "$CF_API/v3/info" | jq -e 'has("links")' >/dev/null

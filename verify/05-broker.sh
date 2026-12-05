@@ -49,6 +49,15 @@ else
   # darf nicht davon abhaengen, ob gerade jemand etwas gepusht hat.
   check "ASG backing-services global gebunden (running)" "1" \
     "cf security-groups 2>/dev/null | awk '\$1==\"backing-services\" && \$4==\"running\"' | wc -l | tr -d ' '"
+  # Die Bindung allein beweist nichts: ohne policy-agent bleibt sie ein Eintrag
+  # im Cloud Controller, den niemand in eine Calico-Policy uebersetzt. Genau so
+  # war der Aufbau gruen, waehrend keine App ihre Datenbank erreichte
+  # (Issue #1). policy-server liefert dem Agenten die Gruppen aus; ohne ihn
+  # laeuft der Agent ins Leere.
+  for d in policy-server policy-agent; do
+    check "ASG-Uebersetzung: $d bereit" "1" \
+      "\$K -n $CF_SYSTEM_NAMESPACE get deploy $d -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 'fehlt - make cf-networking'"
+  done
 fi
 
 check "Broker-Service auf 443" "443" \
