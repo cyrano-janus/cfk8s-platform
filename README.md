@@ -159,7 +159,7 @@ war: liegt er in den ersten Minuten nach dem Boot, ist die Komponente gesund
 | `versions.env` | **Alle** Versionen, einschließlich des gepinnten Upstream-Commits |
 | `cf/` | Der geklonte Upstream (nicht mitversioniert, per Commit gepinnt) |
 | `pki/` | Plattform-CA über cert-manager, für Broker-TLS |
-| `services/*/service.env` | Ein Operator ist ein Verzeichnis mit einer Datei |
+| `services/*/service.env` | Ein Operator ist ein Verzeichnis mit einer Datei — `URL` für ein Release-Manifest, `CHART`/`REPO` für ein Helm-Chart (OpenSearch) |
 | `broker/` | Chart-Werte; `values.local.yaml` trägt das Passwort und bleibt lokal |
 | `ops/` | Werkzeuge: Katalog abfragen, verwaiste Einträge aufräumen, Konformität, Status |
 | `observability/` | Ein **zweiter** kind-Cluster mit Prometheus und Grafana, der diesen hier misst |
