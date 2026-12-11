@@ -121,7 +121,8 @@ cf-login:
 	 pw=$$(unset CC_ADMIN_PASSWORD; set -e; . "$(CF_DIR)/temp/secrets.sh" >/dev/null 2>&1; printf '%s' "$${CC_ADMIN_PASSWORD:-}"); \
 	 [ $$? -eq 0 ] || { echo "cf-login: secrets.sh nicht fehlerfrei ladbar" >&2; exit 1; }; \
 	 [ -n "$$pw" ] || { echo "cf-login: CC_ADMIN_PASSWORD fehlt in secrets.sh" >&2; exit 1; }; \
-	 curl -fsk --max-time 10 "$$api/" 2>/dev/null | grep -q '"cloud_controller_v3"' \
+	 info=$$(curl -fsk --max-time 10 "$$api/" 2>/dev/null); \
+	 [ $$? -eq 0 ] && printf '%s' "$$info" | python3 -c 'import json,sys; h=json.load(sys.stdin)["links"]["cloud_controller_v3"]["href"]; sys.exit(0 if h.startswith("http") else 1)' 2>/dev/null \
 	   || { echo "cf-login: unter $$api antwortet keine CF-API" >&2; exit 1; }; \
 	 cf logout >/dev/null 2>&1 || true; \
 	 cf api "$$api" --skip-ssl-validation >/dev/null || { echo "cf-login: cf api $$api fehlgeschlagen" >&2; exit 1; }; \
