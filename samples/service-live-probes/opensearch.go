@@ -61,9 +61,17 @@ func opensearchTargetFrom(creds map[string]any) (osTarget, error) {
 	if err != nil {
 		return t, err
 	}
+	// Der Broker liefert fuer OpenSearch beides: username/password als Felder
+	// und dieselben Werte als userinfo in der uri. Das ist eindeutig, solange
+	// beide Quellen uebereinstimmen; nur ein Widerspruch ist mehrdeutig - dann
+	// waere unklar, mit welchen Zugangsdaten die Probe sich anmeldet.
 	switch {
 	case u.User != nil && (hasUser || hasPass):
-		return t, fail(CatConfigInvalid, "credentials_ambiguous", nil)
+		uPass, _ := u.User.Password()
+		if !hasUser || !hasPass || fUser != u.User.Username() || fPass != uPass {
+			return t, fail(CatConfigInvalid, "credentials_ambiguous", nil)
+		}
+		t.user, t.pass = fUser, fPass
 	case u.User != nil:
 		t.user = u.User.Username()
 		t.pass, _ = u.User.Password()

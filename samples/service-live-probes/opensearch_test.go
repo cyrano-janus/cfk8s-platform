@@ -166,12 +166,14 @@ func TestOpenSearchAuthAndHTTPFailures(t *testing.T) {
 
 func TestOpenSearchBindingRules(t *testing.T) {
 	cases := map[string]map[string]any{
-		"plain http":          {"uri": "http://os.example.invalid:9200", "username": "u", "password": "p"},
-		"missing uri":         {"username": "u", "password": "p"},
-		"missing password":    {"uri": "https://os.example.invalid:9200", "username": "u"},
-		"userinfo and fields": {"uri": "https://a:b@os.example.invalid:9200", "username": "u", "password": "p"},
-		"uri not a string":    {"uri": 9200, "username": "u", "password": "p"},
-		"no host":             {"uri": "https:///path", "username": "u", "password": "p"},
+		"plain http":                 {"uri": "http://os.example.invalid:9200", "username": "u", "password": "p"},
+		"missing uri":                {"username": "u", "password": "p"},
+		"missing password":           {"uri": "https://os.example.invalid:9200", "username": "u"},
+		"userinfo and fields":        {"uri": "https://a:b@os.example.invalid:9200", "username": "u", "password": "p"},
+		"userinfo, anderes Passwort": {"uri": "https://u:x@os.example.invalid:9200", "username": "u", "password": "p"},
+		"userinfo und nur ein Feld":  {"uri": "https://u:p@os.example.invalid:9200", "username": "u"},
+		"uri not a string":           {"uri": 9200, "username": "u", "password": "p"},
+		"no host":                    {"uri": "https:///path", "username": "u", "password": "p"},
 	}
 	for name, creds := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -179,6 +181,11 @@ func TestOpenSearchBindingRules(t *testing.T) {
 				t.Fatalf("erwartet config_invalid, bekam %v", err)
 			}
 		})
+	}
+
+	// So bindet der Broker OpenSearch: Felder UND dieselben Werte in der uri.
+	if tg, err := opensearchTargetFrom(map[string]any{"uri": "https://u:p@os.example.invalid:9200", "username": "u", "password": "p"}); err != nil || tg.user != "u" || tg.pass != "p" || tg.base.User != nil {
+		t.Fatalf("uebereinstimmende Felder und userinfo sind eindeutig: %+v, %v", tg, err)
 	}
 
 	tg, err := opensearchTargetFrom(map[string]any{"uri": "https://a:b@os.example.invalid:9200/prefix/?x=1#f"})
