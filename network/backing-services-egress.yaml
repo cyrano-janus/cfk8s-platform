@@ -53,3 +53,5 @@ spec:
               protocol: TCP
             - port: "15672"   # RabbitMQ Management
               protocol: TCP
+            - port: "9200"    # OpenSearch REST, HTTPS (opensearch-cluster)
+              protocol: TCP

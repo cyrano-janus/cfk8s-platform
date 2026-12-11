@@ -38,8 +38,11 @@ SPACE="${ASG_PROBE_SPACE:-asg-probe}"
 APP=db-probe
 DB=asg-probe-db
 GEGEN=asg-probe-gegen
-ANGEBOT=cnpg-postgresql
-PLAN=small
+# Standard ist PostgreSQL. Fuer einen anderen Dienst des Brokers umschalten,
+# etwa ASG_PROBE_ANGEBOT=opensearch-cluster ASG_PROBE_PLAN=dev - die Probe liest
+# die Adresse aus uri/host der Bindung und braucht dafuer keinen Sonderfall.
+ANGEBOT="${ASG_PROBE_ANGEBOT:-cnpg-postgresql}"
+PLAN="${ASG_PROBE_PLAN:-small}"
 # kubernetes.default ist in jedem Cluster da und nimmt auf 443 an. Wird die
 # Verbindung erlaubt, kommt sie also zustande - ein Timeout ist dann wirklich
 # eine Sperre und kein fehlender Dienst.
@@ -113,7 +116,7 @@ for line in sys.stdin:
     break' "$1"
 }
 
-check "erlaubt: gebundene Datenbank auf 5432 erreichbar" "aufgeloest=true erreichbar=true art=-" \
+check "erlaubt: gebundene Instanz ($ANGEBOT) erreichbar" "aufgeloest=true erreichbar=true art=-" \
   "status $DB"
 check "gesperrt: Kubernetes-API auf 443 bleibt zu (keine breite Freigabe)" "aufgeloest=true erreichbar=false art=timeout" \
   "status $GEGEN"

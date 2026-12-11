@@ -176,13 +176,7 @@ pki:
 
 ## services: alle Backing-Service-Operatoren aus services/*/service.env
 services:
-	@for f in services/*/service.env; do \
-	   [ -f "$$f" ] || continue; \
-	   ( set -a; . "$$f"; set +a; \
-	     echo ">> $$NAME $$VERSION"; \
-	     $(KUBECTL) apply --server-side -f "$$URL" >/dev/null; \
-	     $(KUBECTL) -n "$$WAIT_NS" rollout status deploy/"$$WAIT_DEPLOY" --timeout=5m ); \
-	 done
+	@bash ops/services.sh
 
 # ---------------------------------------------------------------- Broker
 

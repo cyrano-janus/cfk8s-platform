@@ -68,6 +68,12 @@ rbac:
     - group: rabbitmq.com
       resources: [rabbitmqclusters]
       verbs: [create, get, list, update, delete]
+    # opensearch-cluster legt ein OpenSearchCluster an und liest beim Bind
+    # Service-Namen und Namespace per fromStatus aus demselben CR - get reicht
+    # dafuer, ein zweites Recht braucht es nicht.
+    - group: opensearch.org
+      resources: [opensearchclusters]
+      verbs: [create, get, list, update, delete]
   # Bind liest die vom Operator erzeugten Credential-Secrets, und die liegen
   # im Namespace der Instanz, nicht im Namespace des Brokers.
   secretsAcrossNamespaces: true
