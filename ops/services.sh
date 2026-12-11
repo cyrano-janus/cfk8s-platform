@@ -20,7 +20,7 @@ H="helm --kube-context ${CTX}"
 for f in services/*/service.env; do
   [ -f "$f" ] || continue
   (
-    unset URL CHART REPO RELEASE
+    unset URL CHART REPO RELEASE CRD_GROUP CRD_RESOURCES
     set -a; . "$f"; set +a
     echo ">> ${NAME} ${VERSION}"
     if [ -n "${CHART:-}" ]; then
@@ -33,5 +33,18 @@ for f in services/*/service.env; do
       $K apply --server-side -f "${URL}" >/dev/null
     fi
     $K -n "${WAIT_NS}" rollout status "deploy/${WAIT_DEPLOY}" --timeout=5m
+    # Ein laufender Operator heisst noch nicht, dass sein CRD angenommen ist.
+    # Der Broker legt die Instanz-CRs spaeter an; fehlt das CRD dann noch,
+    # scheitert erst das Provision beim Anwender. CRD_GROUP und CRD_RESOURCES
+    # stehen ohnehin in jeder service.env - hier werden sie geprueft.
+    if [ -n "${CRD_GROUP:-}" ] && [ -n "${CRD_RESOURCES:-}" ]; then
+      for r in ${CRD_RESOURCES}; do
+        $K wait --for=condition=Established "crd/${r}.${CRD_GROUP}" --timeout=2m >/dev/null
+        echo "   crd/${r}.${CRD_GROUP} etabliert"
+      done
+    else
+      echo "   ${f}: CRD_GROUP/CRD_RESOURCES fehlen - CRD nicht geprueft" >&2
+      exit 1
+    fi
   )
 done
