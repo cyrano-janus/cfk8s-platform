@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Funktioniert der Dienst - nicht nur der Netzweg? Aufruf ueber
+# `make live-probes` (Minuten: legt je Dienst eine echte Instanz an).
+#
+# ABGRENZUNG
+#
+# asg-probe misst, ob eine App ihren Dienst ERREICHT. Diese Probe misst, ob sie
+# ihn BENUTZEN kann: Anmeldung und SQL bei PostgreSQL (dazu die
+# vector-Erweiterung bei pgvector), eine Nachricht hin und zurueck bei RabbitMQ,
+# den Cluster-Status bei OpenSearch. Das Programm steht in
+# samples/service-live-probes; je Dienst laeuft es als eigene App.
+#
+# ABLAUF JE DIENST
+#
+# Instanz anlegen, App pushen, binden, starten, auf die erste Pruefzeile warten,
+# alles wieder abraeumen. Nacheinander, damit nie vier Instanzen zugleich
+# Speicher belegen. Auswahl: LIVE_PROBES="postgresql pgvector rabbitmq opensearch".
+#
+# TLS UND DIE CA
+#
+# Die Probe prueft Zertifikate vollstaendig (PostgreSQL verify-full,
+# OpenSearch mit Kette und Hostname). Der Broker gibt die CA nicht ins Binding
+# (bekannte Grenze, docs/de/known-issues.md im Broker). Das Skript liest deshalb
+# das OEFFENTLICHE CA-Zertifikat der Instanz aus dem Cluster - nur den Schluessel
+# ca.crt, nie den privaten Schluessel - und gibt es der App als
+# PROBE_CA_CERT_PEM. Damit misst die Probe, was eine App mit korrekt
+# hinterlegter CA erlebt.
+#
+# BEWUSSTE SCHALTER
+#
+# - rabbitmq: der Broker bindet auf dieser Plattform Klartext-AMQP (uri
+#   amqp://). Ohne PROBE_RABBITMQ_ALLOW_PLAINTEXT=true meldet die Probe
+#   plaintext_refused; der Schalter gilt nur fuer private Adressen.
+# - opensearch: Plan dev hat einen Knoten; sobald ein Index Replikate
+#   verlangt, steht der Cluster auf yellow (beobachtet 2026-12-11; frisch
+#   angelegt meldet er green). PROBE_OPENSEARCH_ACCEPT_YELLOW=true.
+#
+# WAS NICHT AUSGEGEBEN WIRD
+#
+# Keine Binding-Werte und kein Zertifikat. Aus der Pruefzeile werden nur
+# outcome, category und detail gezeigt.
+set -uo pipefail
+cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
+SPACE="${LIVE_PROBES_SPACE:-live-probes}"
+AUSWAHL="${LIVE_PROBES:-postgresql pgvector rabbitmq opensearch}"
+SRC=samples/service-live-probes
+NS=osb-instances
+
+aktuell_app=""; aktuell_inst=""
+abraeumen() {
+  [ -n "$aktuell_app" ] && cf delete "$aktuell_app" -f >/dev/null 2>&1
+  [ -n "$aktuell_inst" ] && cf delete-service "$aktuell_inst" -f --wait >/dev/null 2>&1
+  aktuell_app=""; aktuell_inst=""
+}
+zurueck() {
+  abraeumen
+  cf target -o "$CF_ORG" -s "$CF_SPACE" >/dev/null 2>&1
+}
+trap zurueck EXIT
+
+# dienst -> angebot plan manifest app
+plan_fuer() {
+  case "$1" in
+    postgresql) echo "cnpg-postgresql small manifest-postgresql.yml live-probe-postgresql" ;;
+    pgvector)   echo "cnpg-pgvector small manifest-pgvector.yml live-probe-pgvector" ;;
+    rabbitmq)   echo "rabbitmq-cluster dev manifest-rabbitmq.yml live-probe-rabbitmq" ;;
+    opensearch) echo "opensearch-cluster dev manifest-opensearch.yml live-probe-opensearch" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Oeffentliches CA-Zertifikat der Instanz (PEM) auf stdout, sonst leer.
+ca_fuer() { # ca_fuer <dienst> <cluster-name>
+  local secret=""
+  case "$1" in
+    postgresql|pgvector) secret="$2-ca" ;;
+    opensearch)
+      # Der Operator legt die CA unter einem eigenen Namen ab; gesucht wird
+      # ein Secret der Instanz mit ca.crt.
+      secret=$($K -n "$NS" get secrets -o json 2>/dev/null | python3 -c '
+import json,sys
+pre=sys.argv[1]
+for s in json.load(sys.stdin)["items"]:
+    n=s["metadata"]["name"]
+    if n.startswith(pre) and "ca.crt" in (s.get("data") or {}):
+        print(n); break' "$2-") ;;
+    *) return 0 ;;
+  esac
+  [ -n "$secret" ] || return 0
+  $K -n "$NS" get secret "$secret" -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d 2>/dev/null
+}
+
+# Erste Pruefzeile der App: "OUTCOME category detail" (ohne Ziele/Zugangsdaten).
+befund() { # befund <app>
+  cf logs "$1" --recent 2>/dev/null | tr -d '\r' \
+    | sed -n 's/.*PROBE \(PASS\|FAIL\|NOT_CONFIGURED\|FATAL\) \({.*}\)[[:space:]]*$/\2/p' \
+    | python3 -c '
+import json,sys
+for line in sys.stdin:
+    try: b=json.loads(line)
+    except Exception: continue
+    print(b.get("outcome",""), b.get("category",""), b.get("detail","")); break'
+}
+
+echo "Live-Probes (Minuten): $AUSWAHL"
+cf target >/dev/null 2>&1 || { fail "keine CF-Sitzung" "vorher: make cf-login"; finish; }
+cf create-space "$SPACE" -o "$CF_ORG" >/dev/null 2>&1
+cf target -o "$CF_ORG" -s "$SPACE" >/dev/null || { fail "Space $SPACE nicht erreichbar"; finish; }
+
+( cd "$SRC" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/service-live-probe . ) \
+  || { fail "service-live-probe bauen" "go build schlug fehl"; finish; }
+
+for dienst in $AUSWAHL; do
+  p=$(plan_fuer "$dienst") || { fail "unbekannter Dienst: $dienst"; continue; }
+  set -- $p
+  angebot=$1 plan=$2 manifest=$3 app=$4
+  inst="lp-$dienst"
+  aktuell_app="$app"; aktuell_inst="$inst"
+  cf delete "$app" -f >/dev/null 2>&1
+
+  if ! cf create-service "$angebot" "$plan" "$inst" --wait >/dev/null 2>&1; then
+    fail "$dienst: cf create-service $angebot $plan"; abraeumen; continue
+  fi
+  cluster="osb-$(cf service "$inst" --guid 2>/dev/null)"
+  ca=$(ca_fuer "$dienst" "$cluster")
+
+  # Gebunden wird ohne --binding-name; der Name in VCAP_SERVICES ist dann der
+  # der Instanz.
+  if ! cf push -f "$SRC/$manifest" -p "$SRC/dist" --var binding_name="$inst" --no-route --no-start >/dev/null 2>&1; then
+    fail "$dienst: cf push $app"; abraeumen; continue
+  fi
+  cf bind-service "$app" "$inst" --wait >/dev/null 2>&1 || { fail "$dienst: cf bind-service"; abraeumen; continue; }
+  case "$dienst" in
+    postgresql|pgvector|opensearch)
+      if [ -z "$ca" ]; then fail "$dienst: CA-Zertifikat der Instanz nicht gefunden"; abraeumen; continue; fi
+      cf set-env "$app" PROBE_CA_CERT_PEM "$ca" >/dev/null ;;
+  esac
+  [ "$dienst" = rabbitmq ] && cf set-env "$app" PROBE_RABBITMQ_ALLOW_PLAINTEXT true >/dev/null
+  [ "$dienst" = opensearch ] && cf set-env "$app" PROBE_OPENSEARCH_ACCEPT_YELLOW true >/dev/null
+  cf start "$app" >/dev/null 2>&1
+
+  b=""
+  for _ in $(seq 1 18); do
+    b=$(befund "$app")
+    [ -n "$b" ] && break
+    sleep 5
+  done
+  erwartet="PASS ok"
+  [ "$dienst" = pgvector ] && erwartet="PASS ok select_42=ok pgvector=ok"
+  if [ "$dienst" = pgvector ]; then
+    check "$dienst: Dienst benutzbar aus der App ($angebot $plan)" "$erwartet" "echo \"$b\""
+  else
+    # Das detail ist dienstspezifisch (etwa select_42=ok); gefordert ist PASS/ok.
+    check "$dienst: Dienst benutzbar aus der App ($angebot $plan)" "$erwartet" "echo \"$b\" | cut -d' ' -f1,2"
+  fi
+  [ -n "$b" ] && echo "        Befund: $b"
+  abraeumen
+done
+finish

@@ -1,9 +1,9 @@
 ---
-# Dauerlaeufer: prueft die per PROBE_BINDING_NAME benannte OpenSearch-Bindung.
-# Es gibt derzeit kein OpenSearch-Backend und keine Broker-Anbindung dafuer;
-# diese App aktiviert auch keine. Ohne Bindung meldet sie dauerhaft
-# NOT_CONFIGURED (/readyz 503) - das ist der erwartete Zustand, kein Fehler
-# der Probe und kein Bestehen.
+# Dauerlaeufer: prueft die per PROBE_BINDING_NAME benannte OpenSearch-Bindung
+# (Angebot opensearch-cluster des Brokers). Ohne Bindung meldet sie dauerhaft
+# NOT_CONFIGURED (/readyz 503). Die CA steht nicht im Binding: PROBE_CA_CERT_PEM
+# setzen (make live-probes liest sie aus dem Cluster). Beim Plan dev
+# (ein Knoten) PROBE_OPENSEARCH_ACCEPT_YELLOW=true setzen.
 applications:
   - name: live-probe-opensearch
     memory: 64M

@@ -78,9 +78,13 @@ Fuer pgvector gibt es eine vierte App mit `manifest-pgvector.yml` /
 geprueft (bitte pruefen); sonst ohne die Option binden und den Namen der
 Instanz als `binding_name` verwenden.
 
-Fuer OpenSearch gibt es aktuell kein Backend und keine Broker-Anbindung. Die
-App kann trotzdem gepusht werden und meldet dann `NOT_CONFIGURED` - binden
-Sie sie erst, wenn ein unabhaengiges, freigegebenes Backend bereitsteht.
+Auf dieser Plattform erledigt `make live-probes` (ops/live-probes.sh) das fuer
+alle vier Dienste: je Dienst Instanz anlegen, App pushen, binden, CA setzen,
+auf die erste Pruefzeile warten, alles abraeumen. Der Broker gibt die CA nicht
+ins Binding; das Skript liest das oeffentliche CA-Zertifikat der Instanz aus
+dem Cluster und setzt es als `PROBE_CA_CERT_PEM`. Fuer RabbitMQ (Klartext-AMQP)
+und OpenSearch `dev` (ein Knoten, ggf. yellow) setzt es die Schalter unten.
+Stand 2026-12-11: alle vier PASS.
 
 ### pgvector (vierte App)
 
@@ -144,7 +148,7 @@ sie werden bei jeder Pruefung erneut als `FAIL`/`NOT_CONFIGURED` gemeldet.
 |---|---|
 | `postgresql` | `fqdn-uri`, sonst `uri`: `postgres[ql]://user:password@host:port/database`. Alles fehlt -> `config_invalid`. Query-Parameter (auch `sslmode`, `host=`) werden verworfen; TLS mit voller Pruefung gilt immer. `fqdn-uri` hat Vorrang (FINDINGS #5); ist sie kaputt, wird nicht auf `uri` ausgewichen. |
 | `rabbitmq` | `uri` (`amqps://` = TLS, `amqp://` = Klartext) **oder** `host`, `port`, `username`, `password`, optional `vhost`. Ohne `uri` sagt die Bindung nichts ueber TLS und gilt als Klartext. Kein Port wird geraten. |
-| `opensearch` | `uri` mit `https://`, dazu `username`/`password` **oder** userinfo in der URI - nicht beides. `http://` wird abgelehnt. |
+| `opensearch` | `uri` mit `https://`, dazu `username`/`password` und/oder userinfo in der URI. Stehen beide da (so bindet der Broker), muessen sie uebereinstimmen, sonst `credentials_ambiguous`. `http://` wird abgelehnt. |
 
 Die vorhandene RabbitMQ-Bindung liefert nach bisherigem Stand nur AMQP ohne
 TLS. Die Probe meldet dafuer `FAIL plaintext_refused` - das ist gewollt. Zum
@@ -236,10 +240,14 @@ Belegt ist das erst durch **`PROBE PASS`-Zeilen der laufenden App in
 
 ## Offene Punkte (bitte pruefen)
 
-- Liefert die vorhandene RabbitMQ-Bindung ein `uri`-Feld, und mit welchem
-  Schema? Ohne `uri` behandelt die Probe sie als Klartext.
-- Ob `cf bind-service --binding-name`, `cf run-task` und HTTP-Health-Checks ohne
-  Route auf dieser Plattform so funktionieren, ist hier nicht verifiziert
-  (`ops/asg-probe.sh` pusht db-probe mit `--no-route` und HTTP-Health-Check).
-- Welche CA die Dienstzertifikate ausstellt und ob sie im System-Trust des
-  Stacks liegt. Sonst `PROBE_CA_CERT_PEM`/`PROBE_CA_CERT_FILE` setzen.
+Geklaert auf kind-cfk8s (2026-12-11, `make live-probes`):
+- RabbitMQ bindet `uri` mit `amqp://` (Klartext); die Probe braucht dort
+  `PROBE_RABBITMQ_ALLOW_PLAINTEXT=true`.
+- HTTP-Health-Check ohne Route funktioniert. Gebunden wird ohne
+  `--binding-name`, der Name in `VCAP_SERVICES` ist dann der Instanzname.
+- Die Dienstzertifikate stammen von je einer eigenen CA der Instanz (CNPG:
+  Secret `<cluster>-ca`), nicht im System-Trust; `PROBE_CA_CERT_PEM` ist noetig.
+
+Weiter offen:
+- `cf bind-service --binding-name` und `cf run-task` (-once) sind hier nicht
+  verifiziert.

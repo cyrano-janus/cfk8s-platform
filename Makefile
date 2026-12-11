@@ -394,6 +394,10 @@ cf-smoke:
 asg-probe:
 	@bash ops/asg-probe.sh
 
+## live-probes: Dienste aus einer App benutzen (SQL, pgvector, AMQP, OpenSearch-Status), je Instanz (Minuten!)
+live-probes:
+	@bash ops/live-probes.sh
+
 ## conformance: osb-gate direkt gegen den ausgerollten Broker (Minuten!)
 conformance:
 	@bash ops/conformance.sh
@@ -574,6 +578,6 @@ down:
 	 read -r answer && [ "$$answer" = '$(KIND_CLUSTER_NAME)' ] && \
 	 KIND_EXPERIMENTAL_PROVIDER=docker kind delete cluster --name '$(KIND_CLUSTER_NAME)' --kubeconfig "$(CF_STATE_DIR)/kubeconfig"
 
-.PHONY: help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-staging-disk deps pki services broker broker-image broker-crds \
+.PHONY: live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-staging-disk deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
         register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke asg-probe conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down stratos stratos-ui stratos-cf stratos-k8s stratos-proxy host-proxy stratos-down down
