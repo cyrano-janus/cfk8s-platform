@@ -95,10 +95,11 @@ type bindung struct {
 //     offenen Endpunkt.
 //   - status: GET / mit den gebundenen Zugangsdaten.
 //
-// Die beiden HTTP-Fragen laufen ohne Zertifikatspruefung (sonst liesse sich
-// die Anmeldung bei unbekannter CA gar nicht beurteilen) und folgen KEINER
-// Weiterleitung: sonst koennten die Zugangsdaten das gemessene Ziel verlassen,
-// und ein 200 kaeme von woanders.
+// Die beiden HTTP-Fragen pruefen das Zertifikat ihrer eigenen Verbindung
+// (pruefeVerbindung): toleriert wird allein die unbekannte CA - sonst liesse
+// sich die Anmeldung gar nicht beurteilen -, Hostname und Gueltigkeit nicht.
+// Sie folgen KEINER Weiterleitung: sonst koennten die Zugangsdaten das
+// gemessene Ziel verlassen, und ein 200 kaeme von woanders.
 //
 // Keine Zugangsdaten und keine Adresse im Befund: Fehler werden nur nach
 // ihrer Art gemeldet, ermittelt am Fehlertyp, nicht am Text - Fehlertexte von
@@ -131,13 +132,56 @@ func fehlerArt(err error) string {
 	return "anders"
 }
 
-// https-Ziel in derselben Rangfolge wie die TCP-Probe (adresse): erst
-// fqdn-uri, dann uri. So messen beide Proben denselben Namen.
+// wurzeln sind die Vertrauensanker; nil heisst: die des Containers. Nur
+// Tests setzen sie.
+var wurzeln *x509.CertPool
+
+// https-Ziel mit genau der Auswahl der TCP-Probe (adresse): die erste
+// auswertbare uri in der Reihenfolge fqdn-uri, uri. Ist das kein https mit
+// Port, gibt es keine Anmeldeprobe - beide Proben messen immer dasselbe Ziel.
 func httpsZiel(b bindung) *url.URL {
 	for _, roh := range []string{b.Credentials.FqdnURI, b.Credentials.URI} {
-		if u, err := url.Parse(roh); err == nil && u.Scheme == "https" && u.Hostname() != "" {
-			return u
+		if roh == "" {
+			continue
 		}
+		u, err := url.Parse(roh)
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		if u.Scheme != "https" || u.Port() == "" {
+			return nil
+		}
+		return u
+	}
+	return nil
+}
+
+// pruefeVerbindung prueft das Zertifikat der Verbindung, die tatsaechlich die
+// Zugangsdaten traegt. Voll, wenn die Kette zu einem Vertrauensanker fuehrt.
+// Fuehrt sie nicht hin, wird NUR das toleriert - die bekannte Grenze, die CA
+// fehlt im Binding -, Hostname und Gueltigkeitszeitraum gelten weiter.
+//
+// Der Name kommt aus der URL, nicht aus dem Verbindungszustand: bei einer
+// IP-Adresse sendet Go keine SNI, und cs.ServerName bliebe leer.
+func pruefeVerbindung(name string, cs tls.ConnectionState) error {
+	if len(cs.PeerCertificates) == 0 {
+		return errors.New("kein Zertifikat")
+	}
+	blatt := cs.PeerCertificates[0]
+	zwischen := x509.NewCertPool()
+	for _, c := range cs.PeerCertificates[1:] {
+		zwischen.AddCert(c)
+	}
+	_, err := blatt.Verify(x509.VerifyOptions{DNSName: name, Roots: wurzeln, Intermediates: zwischen})
+	var ua x509.UnknownAuthorityError
+	if err == nil || !errors.As(err, &ua) {
+		return err
+	}
+	if err := blatt.VerifyHostname(name); err != nil {
+		return err
+	}
+	if jetzt := time.Now(); jetzt.Before(blatt.NotBefore) || jetzt.After(blatt.NotAfter) {
+		return x509.CertificateInvalidError{Cert: blatt, Reason: x509.Expired}
 	}
 	return nil
 }
@@ -161,14 +205,11 @@ func anmeldung(b bindung) *anmeldeBefund {
 		}
 	}
 	host := u.Host
-	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "443")
-	}
 	var err error
 
 	// 1. Handshake mit Pruefung - nur das Zertifikat, kein HTTP.
 	d := &net.Dialer{Timeout: frist}
-	if c, err := tls.DialWithDialer(d, "tcp", host, &tls.Config{ServerName: u.Hostname()}); err != nil {
+	if c, err := tls.DialWithDialer(d, "tcp", host, &tls.Config{ServerName: u.Hostname(), RootCAs: wurzeln}); err != nil {
 		a.Zertifikat = fehlerArt(err)
 		// Zugangsdaten gehen ohne Pruefung nur heraus, wenn genau die
 		// dokumentierte Grenze vorliegt: ein Zertifikat einer CA, die der
@@ -194,7 +235,9 @@ func anmeldung(b bindung) *anmeldeBefund {
 	c := &http.Client{
 		Timeout: frist,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // bewusst, siehe oben
+			// InsecureSkipVerify schaltet nur die eingebaute Pruefung ab;
+			// VerifyConnection prueft dieselbe Verbindung selbst (siehe dort).
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error { return pruefeVerbindung(u.Hostname(), cs) }}, //nolint:gosec
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}

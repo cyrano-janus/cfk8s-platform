@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -174,5 +176,69 @@ func TestAnmeldung_GleichesZielWieDieTCPProbe(t *testing.T) {
 	a := anmeldung(b)
 	if a == nil || a.Ohne != 401 || a.Status != 200 {
 		t.Errorf("got %+v, want Messung gegen fqdn-uri", a)
+	}
+}
+
+// Auch wenn die Kette gilt (geprueft), muss die HTTP-Verbindung selbst den
+// Hostnamen pruefen: frueher lief sie ohne jede Pruefung. Hier vertraut die
+// Probe dem Testzertifikat, das aber nicht fuer "localhost" gilt - der
+// Vorabcheck scheitert, und die HTTP-Verbindung darf nichts senden.
+func TestAnmeldung_HTTPVerbindungPrueftAuchBeiBekannterCA(t *testing.T) {
+	var gesendet bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); ok {
+			gesendet = true
+		}
+	}))
+	defer srv.Close()
+	wurzeln = x509.NewCertPool()
+	wurzeln.AddCert(srv.Certificate())
+	defer func() { wurzeln = nil }()
+
+	// Gueltiger Name: geprueft, Anmeldung gemessen.
+	a := anmeldung(bindungFuer(srv.URL, "admin", "geheim"))
+	if a == nil || a.Zertifikat != "geprueft" || a.Status != 200 || !gesendet {
+		t.Errorf("gueltiger Name: got %+v, gesendet %v", a, gesendet)
+	}
+
+	// Direkt gegen pruefeVerbindung: der HTTP-Pfad lehnt einen falschen
+	// Namen ab, auch wenn die CA bekannt ist.
+	cs := tls.ConnectionState{PeerCertificates: []*x509.Certificate{srv.Certificate()}}
+	if err := pruefeVerbindung("localhost", cs); err == nil {
+		t.Error("pruefeVerbindung: falscher Hostname bei bekannter CA angenommen")
+	}
+	// Und bei unbekannter CA ebenso.
+	wurzeln = x509.NewCertPool()
+	if err := pruefeVerbindung("localhost", cs); err == nil {
+		t.Error("pruefeVerbindung: falscher Hostname bei unbekannter CA angenommen")
+	}
+	if err := pruefeVerbindung("127.0.0.1", cs); err != nil {
+		t.Errorf("pruefeVerbindung: richtiger Name bei unbekannter CA abgelehnt: %v", err)
+	}
+}
+
+func TestHTTPSZiel_WieDieTCPProbe(t *testing.T) {
+	for _, f := range []struct {
+		fqdn, uri string
+		ok        bool
+	}{
+		{"https://a.svc.cluster.local:9200", "https://a:9200", true},
+		{"postgresql://a.svc.cluster.local:5432/x", "https://a:9200", false}, // TCP misst fqdn-uri, also keine TLS-Probe auf uri
+		{"", "https://a", false}, // kein Port: auch die TCP-Probe misst nicht
+		{"", "https://a:9200", true},
+	} {
+		var b bindung
+		b.Credentials.FqdnURI, b.Credentials.URI = f.fqdn, f.uri
+		u := httpsZiel(b)
+		if (u != nil) != f.ok {
+			t.Errorf("%+v: got %v", f, u)
+			continue
+		}
+		if u != nil {
+			host, port, _ := adresse(b)
+			if u.Hostname() != host || u.Port() != port {
+				t.Errorf("%+v: TLS %s, TCP %s:%s", f, u.Host, host, port)
+			}
+		}
 	}
 }
