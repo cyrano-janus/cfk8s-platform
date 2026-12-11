@@ -1,0 +1,23 @@
+---
+# Dauerlaeufer: prueft die per PROBE_BINDING_NAME benannte PostgreSQL-Bindung.
+# Gleiches Programm wie die beiden anderen Manifeste, nur PROBE_SERVICE und die
+# dienstspezifischen Schalter unterscheiden sich. Bauen und Pushen: README.md.
+# Keine `services:` hier - gebunden wird ausdruecklich per cf bind-service.
+applications:
+  - name: live-probe-postgresql
+    memory: 64M
+    instances: 1
+    buildpacks:
+      - binary_buildpack
+    command: ./service-live-probe
+    path: dist
+    no-route: true
+    # /healthz meldet nur, dass der Prozess lebt - nie das Pruefergebnis.
+    health-check-type: http
+    health-check-http-endpoint: /healthz
+    env:
+      PROBE_SERVICE: postgresql
+      PROBE_BINDING_NAME: ((binding_name))
+      PROBE_INTERVAL: 60s
+      PROBE_TIMEOUT: 10s
+      PROBE_PGVECTOR: "false"
