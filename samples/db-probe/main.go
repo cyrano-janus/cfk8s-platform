@@ -193,16 +193,20 @@ func anmeldung(b bindung) *anmeldeBefund {
 	}
 	a := &anmeldeBefund{Dienst: b.Name}
 	user, pass := string(b.Credentials.Username), string(b.Credentials.Password)
-	if user == "" {
-		// Zugangsdaten notfalls aus einer der uris, unabhaengig davon, welche
-		// das Ziel stellt.
-		for _, roh := range []string{b.Credentials.FqdnURI, b.Credentials.URI} {
-			if v, err := url.Parse(roh); err == nil && v.User != nil {
-				user = v.User.Username()
-				pass, _ = v.User.Password()
-				break
-			}
+	// Was in den Feldern fehlt, notfalls aus einer der uris - unabhaengig
+	// davon, welche das Ziel stellt, und je Wert einzeln.
+	for _, roh := range []string{b.Credentials.FqdnURI, b.Credentials.URI} {
+		v, err := url.Parse(roh)
+		if err != nil || v.User == nil {
+			continue
 		}
+		if user == "" {
+			user = v.User.Username()
+		}
+		if p, ok := v.User.Password(); ok && pass == "" {
+			pass = p
+		}
+		break
 	}
 	host := u.Host
 	var err error

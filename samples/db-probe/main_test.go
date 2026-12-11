@@ -1,13 +1,20 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -114,7 +121,10 @@ func TestAnmeldung_HaengenderHandshakeIstTimeout(t *testing.T) {
 			if err != nil {
 				return
 			}
-			defer c.Close()
+			go func() { // liest alles, antwortet nie, bis der Client aufgibt
+				io.Copy(io.Discard, c)
+				c.Close()
+			}()
 		}
 	}()
 	start := time.Now()
@@ -240,5 +250,70 @@ func TestHTTPSZiel_WieDieTCPProbe(t *testing.T) {
 				t.Errorf("%+v: TLS %s, TCP %s:%s", f, u.Host, host, port)
 			}
 		}
+	}
+}
+
+func testZertifikat(t *testing.T, dns []string, ips []net.IP, ab, bis time.Time) tls.Certificate {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "probe-test"},
+		NotBefore: ab, NotAfter: bis, DNSNames: dns, IPAddresses: ips,
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}
+}
+
+// Die Verbindung, die die Zugangsdaten traegt, prueft sich selbst. Der Server
+// zeigt beim Vorabcheck ein passendes Zertifikat (unbekannte CA, toleriert)
+// und ab der zweiten Verbindung ein falsches. Faellt VerifyConnection weg,
+// gingen die Zugangsdaten an diese Gegenstelle - dieser Test schlaegt dann an.
+// (Fund und Vorlage: Review Claude Fable.)
+func TestAnmeldung_ZweiteVerbindungMitAnderemZertifikatErhaeltNichts(t *testing.T) {
+	jetzt := time.Now()
+	lokal := []net.IP{net.ParseIP("127.0.0.1")}
+	gut := testZertifikat(t, nil, lokal, jetzt.Add(-time.Hour), jetzt.Add(time.Hour))
+	for name, zweit := range map[string]tls.Certificate{
+		"falscher Name": testZertifikat(t, []string{"anderer.example"}, nil, jetzt.Add(-time.Hour), jetzt.Add(time.Hour)),
+		"abgelaufen":    testZertifikat(t, nil, lokal, jetzt.Add(-2*time.Hour), jetzt.Add(-time.Hour)),
+	} {
+		var verbindungen, mitZugang atomic.Int32
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, _, ok := r.BasicAuth(); ok {
+				mitZugang.Add(1)
+			}
+		}))
+		zweit := zweit
+		srv.Listener = tls.NewListener(srv.Listener, &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if verbindungen.Add(1) == 1 {
+				return &gut, nil
+			}
+			return &zweit, nil
+		}})
+		srv.Start()
+		a := anmeldung(bindungFuer("https"+srv.URL[len("http"):], "admin", "geheim"))
+		srv.Close()
+		if a == nil || a.Zertifikat != "unbekannte-ca" || a.Fehler == "" || a.Ohne != 0 || mitZugang.Load() != 0 {
+			t.Errorf("%s: got %+v, Anfragen mit Zugangsdaten: %d", name, a, mitZugang.Load())
+		}
+	}
+}
+
+// Steht der Benutzername im Feld und das Passwort nur in der uri, wird das
+// Passwort aus der uri genommen.
+func TestAnmeldung_PasswortAusDerURIWennDasFeldFehlt(t *testing.T) {
+	srv := geschuetzt()
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "https://")
+	a := anmeldung(bindungFuer("https://admin:geheim@"+host, "admin", ""))
+	if a == nil || a.Status != 200 {
+		t.Errorf("got %+v, want status=200", a)
 	}
 }

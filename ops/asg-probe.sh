@@ -147,8 +147,10 @@ if [ -n "$anmeldung" ]; then
   check "TLS: Zertifikat ohne CA aus dem Binding nicht pruefbar (bekannte Grenze)" "unbekannte-ca" "tls_feld zertifikat"
   # Ein Check fuer beide Werte: ein offener Endpunkt (200/200) darf nicht als
   # gelungene Anmeldung erscheinen.
+  # fehler traegt nur eine Fehlerart (keine Adresse, keine Zugangsdaten) und
+  # erklaert ein Scheitern, etwa "ohne: timeout" oder "keine-zugangsdaten".
   check "TLS: Anmeldung aus der App - ohne Zugangsdaten 401, mit den gebundenen 200" "ohne=401 mit=200" \
-    'echo "ohne=$(tls_feld ohne) mit=$(tls_feld status)"'
+    'f=$(tls_feld fehler); echo "ohne=$(tls_feld ohne) mit=$(tls_feld status)${f:+ fehler=$f}"'
 elif [ "$tls_erwartet" = true ]; then
   fail "TLS: Anmeldeprobe fehlt im Log" "erwartet fuer $ANGEBOT (https-uri)"
 fi
