@@ -110,25 +110,29 @@ cf-login:
 	@# Reihenfolge: erst alles pruefen, dann die bestehende Sitzung beenden -
 	@# ein Abbruch vorher laesst sie stehen. Eine aktive Client-Sitzung
 	@# (cf auth --client-credentials) muss weg, sonst verweigert cf auth den
-	@# Wechsel zum Passwort.
+	@# Wechsel zum Passwort. secrets.sh wird in einer Subshell mit set -e und
+	@# ohne Ausgabe geladen: Fehler brechen ab, Bash-Diagnosen (die eine Zeile
+	@# der Datei zitieren koennen) bleiben stumm. Die Zuweisung pw=$$(...) steht
+	@# bewusst nicht hinter ||, sonst ignoriert Bash das set -e darin.
 	@set +x; \
 	 api='$(CF_API)'; \
 	 [ -n "$$api" ] || { echo "cf-login: CF_API ist leer" >&2; exit 1; }; \
 	 [ -r "$(CF_DIR)/temp/secrets.sh" ] || { echo "cf-login: $(CF_DIR)/temp/secrets.sh fehlt" >&2; exit 1; }; \
-	 unset CC_ADMIN_PASSWORD; \
-	 . "$(CF_DIR)/temp/secrets.sh" || { echo "cf-login: secrets.sh nicht ladbar" >&2; exit 1; }; \
-	 [ -n "$${CC_ADMIN_PASSWORD:-}" ] || { echo "cf-login: CC_ADMIN_PASSWORD fehlt in secrets.sh" >&2; exit 1; }; \
-	 curl -fsk --max-time 10 -o /dev/null "$$api/" || { echo "cf-login: CF-API $$api nicht erreichbar" >&2; exit 1; }; \
+	 pw=$$(unset CC_ADMIN_PASSWORD; set -e; . "$(CF_DIR)/temp/secrets.sh" >/dev/null 2>&1; printf '%s' "$${CC_ADMIN_PASSWORD:-}"); \
+	 [ $$? -eq 0 ] || { echo "cf-login: secrets.sh nicht fehlerfrei ladbar" >&2; exit 1; }; \
+	 [ -n "$$pw" ] || { echo "cf-login: CC_ADMIN_PASSWORD fehlt in secrets.sh" >&2; exit 1; }; \
+	 curl -fsk --max-time 10 "$$api/" 2>/dev/null | grep -q '"cloud_controller_v3"' \
+	   || { echo "cf-login: unter $$api antwortet keine CF-API" >&2; exit 1; }; \
 	 cf logout >/dev/null 2>&1 || true; \
 	 cf api "$$api" --skip-ssl-validation >/dev/null || { echo "cf-login: cf api $$api fehlgeschlagen" >&2; exit 1; }; \
-	 out=$$(CF_USERNAME=ccadmin CF_PASSWORD="$$CC_ADMIN_PASSWORD" cf auth 2>&1) || { \
+	 out=$$(CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth 2>&1) || { \
 	   echo "cf-login: Anmeldung als ccadmin an $$api fehlgeschlagen:" >&2; \
 	   printf '%s\n' "$$out" | grep -v '^Authenticating' >&2; \
-	   case "$$out" in *[Cc]redentials*rejected*) \
+	   if printf '%s\n' "$$out" | grep -qx 'Credentials were rejected, please try again\.'; then \
 	     echo "Stimmt secrets.sh, weicht das Passwort in der UAA-Datenbank vom Secret ab; ein" >&2; \
 	     echo "Neustart der UAA setzt den Startbenutzer neu (scim.user.override):" >&2; \
-	     echo "  $(KUBECTL) -n cf-system rollout restart deploy/uaa" >&2;; \
-	   esac; exit 1; }
+	     echo "  $(KUBECTL) -n cf-system rollout restart deploy/uaa" >&2; \
+	   fi; exit 1; }
 	@cf create-org $(CF_ORG) >/dev/null 2>&1 || true
 	@cf create-space $(CF_SPACE) -o $(CF_ORG) >/dev/null 2>&1 || true
 	@cf target -o $(CF_ORG) -s $(CF_SPACE)
