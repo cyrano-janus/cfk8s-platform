@@ -104,8 +104,17 @@ cf-networking: cf-link
 
 ## cf-login: bei der CF-API anmelden und Org/Space setzen
 cf-login:
+	@# cf auth statt cf login: fragt nie interaktiv nach (cf login wartet bei
+	@# mehreren Orgs auf eine Auswahl) und nimmt das Passwort aus der Umgebung
+	@# statt von der Kommandozeile, wo es in der Prozessliste stuende. Eine
+	@# aktive Client-Sitzung (cf auth --client-credentials) vorher beenden.
+	@cf logout >/dev/null 2>&1 || true
+	@cf api $(CF_API) --skip-ssl-validation >/dev/null
 	@. "$(CF_DIR)/temp/secrets.sh" && \
-	 cf login -a $(CF_API) -u ccadmin -p "$$CC_ADMIN_PASSWORD" --skip-ssl-validation >/dev/null
+	 CF_USERNAME=ccadmin CF_PASSWORD="$$CC_ADMIN_PASSWORD" cf auth >/dev/null || { \
+	   echo "cf-login: Anmeldung als ccadmin abgelehnt. Weicht das Passwort in der UAA-Datenbank" >&2; \
+	   echo "vom Secret ab, setzt ein Neustart der UAA den Startbenutzer neu (scim.user.override):" >&2; \
+	   echo "  kubectl --context kind-cfk8s -n cf-system rollout restart deploy/uaa" >&2; exit 1; }
 	@cf create-org $(CF_ORG) >/dev/null 2>&1 || true
 	@cf create-space $(CF_SPACE) -o $(CF_ORG) >/dev/null 2>&1 || true
 	@cf target -o $(CF_ORG) -s $(CF_SPACE)
