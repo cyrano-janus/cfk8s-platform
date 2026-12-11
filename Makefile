@@ -107,8 +107,10 @@ cf-login:
 	@# cf auth statt cf login: fragt nie interaktiv nach (cf login wartet bei
 	@# mehreren Orgs auf eine Auswahl) und nimmt das Passwort aus der Umgebung
 	@# statt von der Kommandozeile, wo es in der Prozessliste stuende.
-	@# Reihenfolge: erst alles pruefen, dann die bestehende Sitzung beenden -
-	@# ein Abbruch vorher laesst sie stehen. Eine aktive Client-Sitzung
+	@# Reihenfolge: erst alles pruefen und die Anmeldung in einem leeren
+	@# CF_HOME erproben (LC_ALL=C, damit die Meldungen englisch und damit
+	@# auswertbar sind), dann erst die bestehende Sitzung ersetzen - ein
+	@# Abbruch vorher, auch ein abgelehntes Passwort, laesst sie stehen. Eine aktive Client-Sitzung
 	@# (cf auth --client-credentials) muss weg, sonst verweigert cf auth den
 	@# Wechsel zum Passwort. secrets.sh wird in einer Subshell mit set -e und
 	@# ohne Ausgabe geladen: Fehler brechen ab, Bash-Diagnosen (die eine Zeile
@@ -117,23 +119,29 @@ cf-login:
 	@set +x; \
 	 api='$(CF_API)'; \
 	 [ -n "$$api" ] || { echo "cf-login: CF_API ist leer" >&2; exit 1; }; \
-	 [ -r "$(CF_DIR)/temp/secrets.sh" ] || { echo "cf-login: $(CF_DIR)/temp/secrets.sh fehlt" >&2; exit 1; }; \
-	 pw=$$(unset CC_ADMIN_PASSWORD; set -e; . "$(CF_DIR)/temp/secrets.sh" >/dev/null 2>&1; printf '%s' "$${CC_ADMIN_PASSWORD:-}"); \
+	 [ -r "$(CF_DIR)/temp/secrets.sh" ] || { echo "cf-login: $(CF_DIR)/temp/secrets.sh fehlt oder ist nicht lesbar" >&2; exit 1; }; \
+	 pw=$$(exec 2>/dev/null; unset CC_ADMIN_PASSWORD; set -e; . "$(CF_DIR)/temp/secrets.sh" >/dev/null; printf '%s' "$${CC_ADMIN_PASSWORD:-}"); \
 	 [ $$? -eq 0 ] || { echo "cf-login: secrets.sh nicht fehlerfrei ladbar" >&2; exit 1; }; \
 	 [ -n "$$pw" ] || { echo "cf-login: CC_ADMIN_PASSWORD fehlt in secrets.sh" >&2; exit 1; }; \
 	 info=$$(curl -fsk --max-time 10 "$$api/" 2>/dev/null); \
 	 [ $$? -eq 0 ] && printf '%s' "$$info" | python3 -c 'import json,sys,urllib.parse as p; import re; u=p.urlparse(json.load(sys.stdin)["links"]["cloud_controller_v3"]["href"]); u.port; sys.exit(0 if u.scheme in ("http","https") and re.fullmatch(r"[A-Za-z0-9.-]+", u.hostname or "") else 1)' 2>/dev/null \
 	   || { echo "cf-login: unter $$api antwortet keine CF-API" >&2; exit 1; }; \
-	 cf logout >/dev/null 2>&1 || true; \
-	 cf api "$$api" --skip-ssl-validation >/dev/null || { echo "cf-login: cf api $$api fehlgeschlagen" >&2; exit 1; }; \
-	 out=$$(CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth 2>&1) || { \
-	   echo "cf-login: Anmeldung als ccadmin an $$api fehlgeschlagen:" >&2; \
+	 probe=$$(mktemp -d) || exit 1; \
+	 out=$$(export CF_HOME="$$probe" LC_ALL=C LANG=C; cf api "$$api" --skip-ssl-validation >/dev/null 2>&1 && \
+	        CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth 2>&1); rc=$$?; \
+	 [ -n "$$probe" ] && rm -rf "$$probe"; \
+	 if [ $$rc -ne 0 ]; then \
+	   echo "cf-login: Anmeldung als ccadmin an $$api fehlgeschlagen (bestehende Sitzung unveraendert):" >&2; \
 	   printf '%s\n' "$$out" | grep -v '^Authenticating' >&2; \
 	   if printf '%s\n' "$$out" | grep -qx 'Credentials were rejected, please try again\.'; then \
 	     echo "Stimmt secrets.sh, weicht das Passwort in der UAA-Datenbank vom Secret ab; ein" >&2; \
 	     echo "Neustart der UAA setzt den Startbenutzer neu (scim.user.override):" >&2; \
 	     echo "  $(KUBECTL) -n cf-system rollout restart deploy/uaa" >&2; \
-	   fi; exit 1; }
+	   fi; exit 1; \
+	 fi; \
+	 cf logout >/dev/null 2>&1 || true; \
+	 cf api "$$api" --skip-ssl-validation >/dev/null || { echo "cf-login: cf api $$api fehlgeschlagen" >&2; exit 1; }; \
+	 CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth >/dev/null 2>&1 || { echo "cf-login: Anmeldung nach erfolgreicher Probe fehlgeschlagen" >&2; exit 1; }
 	@cf create-org $(CF_ORG) >/dev/null 2>&1 || true
 	@cf create-space $(CF_SPACE) -o $(CF_ORG) >/dev/null 2>&1 || true
 	@cf target -o $(CF_ORG) -s $(CF_SPACE)
