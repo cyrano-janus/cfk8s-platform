@@ -1,0 +1,24 @@
+---
+# Dauerlaeufer: prueft die per PROBE_BINDING_NAME benannte PostgreSQL-Bindung
+# einer eigenen cnpg-pgvector-Instanz, zusaetzlich pgvector (nur lesend).
+# Gleiches Programm und gleiches dist/ wie manifest-postgresql.yml; nur App-Name
+# und PROBE_PGVECTOR unterscheiden sich. Bauen und Pushen: README.md.
+# Keine `services:` hier - gebunden wird ausdruecklich per cf bind-service.
+applications:
+  - name: live-probe-pgvector
+    memory: 64M
+    instances: 1
+    buildpacks:
+      - binary_buildpack
+    command: ./service-live-probe
+    path: dist
+    no-route: true
+    # /healthz meldet nur, dass der Prozess lebt - nie das Pruefergebnis.
+    health-check-type: http
+    health-check-http-endpoint: /healthz
+    env:
+      PROBE_SERVICE: postgresql
+      PROBE_PGVECTOR: "true"
+      PROBE_BINDING_NAME: ((binding_name))
+      PROBE_INTERVAL: 60s
+      PROBE_TIMEOUT: 10s

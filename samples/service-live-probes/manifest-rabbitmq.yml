@@ -1,0 +1,23 @@
+---
+# Dauerlaeufer: prueft die per PROBE_BINDING_NAME benannte RabbitMQ-Bindung.
+# Standard ist amqps mit Zertifikatspruefung. Eine Bindung ohne amqps-URI wird
+# als Klartext-AMQP erkannt und ABGELEHNT (plaintext_refused), bis
+# PROBE_RABBITMQ_ALLOW_PLAINTEXT ausdruecklich auf "true" gesetzt ist - nur
+# fuer Tests, nur private/Loopback-Ziele. Siehe README.md.
+applications:
+  - name: live-probe-rabbitmq
+    memory: 64M
+    instances: 1
+    buildpacks:
+      - binary_buildpack
+    command: ./service-live-probe
+    path: dist
+    no-route: true
+    health-check-type: http
+    health-check-http-endpoint: /healthz
+    env:
+      PROBE_SERVICE: rabbitmq
+      PROBE_BINDING_NAME: ((binding_name))
+      PROBE_INTERVAL: 60s
+      PROBE_TIMEOUT: 10s
+      PROBE_RABBITMQ_ALLOW_PLAINTEXT: "false"

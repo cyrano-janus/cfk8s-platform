@@ -1,0 +1,23 @@
+---
+# Dauerlaeufer: prueft die per PROBE_BINDING_NAME benannte OpenSearch-Bindung.
+# Es gibt derzeit kein OpenSearch-Backend und keine Broker-Anbindung dafuer;
+# diese App aktiviert auch keine. Ohne Bindung meldet sie dauerhaft
+# NOT_CONFIGURED (/readyz 503) - das ist der erwartete Zustand, kein Fehler
+# der Probe und kein Bestehen.
+applications:
+  - name: live-probe-opensearch
+    memory: 64M
+    instances: 1
+    buildpacks:
+      - binary_buildpack
+    command: ./service-live-probe
+    path: dist
+    no-route: true
+    health-check-type: http
+    health-check-http-endpoint: /healthz
+    env:
+      PROBE_SERVICE: opensearch
+      PROBE_BINDING_NAME: ((binding_name))
+      PROBE_INTERVAL: 60s
+      PROBE_TIMEOUT: 10s
+      PROBE_OPENSEARCH_ACCEPT_YELLOW: "false"
