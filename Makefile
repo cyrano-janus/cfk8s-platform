@@ -126,8 +126,10 @@ cf-login:
 	 info=$$(curl -fsk --max-time 10 "$$api/" 2>/dev/null); \
 	 [ $$? -eq 0 ] && printf '%s' "$$info" | python3 -c 'import json,sys,urllib.parse as p; import re; u=p.urlparse(json.load(sys.stdin)["links"]["cloud_controller_v3"]["href"]); u.port; sys.exit(0 if u.scheme in ("http","https") and re.fullmatch(r"[A-Za-z0-9.-]+", u.hostname or "") else 1)' 2>/dev/null \
 	   || { echo "cf-login: unter $$api antwortet keine CF-API" >&2; exit 1; }; \
-	 probe=$$(mktemp -d) || exit 1; \
-	 out=$$(export CF_HOME="$$probe" LC_ALL=C LANG=C; cf api "$$api" --skip-ssl-validation >/dev/null 2>&1 && \
+	 command -v cf >/dev/null || { echo "cf-login: cf nicht im PATH" >&2; exit 1; }; \
+	 probe=$$(mktemp -d) || { echo "cf-login: kein temporaeres Verzeichnis" >&2; exit 1; }; \
+	 trap '[ -n "$$probe" ] && rm -rf "$$probe"' EXIT; \
+	 out=$$(export CF_HOME="$$probe" LC_ALL=C LANG=C; cf api "$$api" --skip-ssl-validation 2>&1 >/dev/null && \
 	        CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth 2>&1); rc=$$?; \
 	 [ -n "$$probe" ] && rm -rf "$$probe"; \
 	 if [ $$rc -ne 0 ]; then \
@@ -140,8 +142,9 @@ cf-login:
 	   fi; exit 1; \
 	 fi; \
 	 cf logout >/dev/null 2>&1 || true; \
-	 cf api "$$api" --skip-ssl-validation >/dev/null || { echo "cf-login: cf api $$api fehlgeschlagen" >&2; exit 1; }; \
-	 CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth >/dev/null 2>&1 || { echo "cf-login: Anmeldung nach erfolgreicher Probe fehlgeschlagen" >&2; exit 1; }
+	 out=$$(cf api "$$api" --skip-ssl-validation 2>&1 >/dev/null && CF_USERNAME=ccadmin CF_PASSWORD="$$pw" cf auth 2>&1) || { \
+	   echo "cf-login: Anmeldung nach erfolgreicher Probe fehlgeschlagen; die bisherige Sitzung ist beendet:" >&2; \
+	   printf '%s\n' "$$out" | grep -v '^Authenticating' >&2; exit 1; }
 	@cf create-org $(CF_ORG) >/dev/null 2>&1 || true
 	@cf create-space $(CF_SPACE) -o $(CF_ORG) >/dev/null 2>&1 || true
 	@cf target -o $(CF_ORG) -s $(CF_SPACE)
