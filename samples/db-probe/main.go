@@ -131,28 +131,55 @@ func fehlerArt(err error) string {
 	return "anders"
 }
 
+// https-Ziel in derselben Rangfolge wie die TCP-Probe (adresse): erst
+// fqdn-uri, dann uri. So messen beide Proben denselben Namen.
+func httpsZiel(b bindung) *url.URL {
+	for _, roh := range []string{b.Credentials.FqdnURI, b.Credentials.URI} {
+		if u, err := url.Parse(roh); err == nil && u.Scheme == "https" && u.Hostname() != "" {
+			return u
+		}
+	}
+	return nil
+}
+
 func anmeldung(b bindung) *anmeldeBefund {
-	u, err := url.Parse(b.Credentials.URI)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	u := httpsZiel(b)
+	if u == nil {
 		return nil
 	}
 	a := &anmeldeBefund{Dienst: b.Name}
 	user, pass := string(b.Credentials.Username), string(b.Credentials.Password)
-	if user == "" && u.User != nil {
-		user = u.User.Username()
-		pass, _ = u.User.Password()
+	if user == "" {
+		// Zugangsdaten notfalls aus einer der uris, unabhaengig davon, welche
+		// das Ziel stellt.
+		for _, roh := range []string{b.Credentials.FqdnURI, b.Credentials.URI} {
+			if v, err := url.Parse(roh); err == nil && v.User != nil {
+				user = v.User.Username()
+				pass, _ = v.User.Password()
+				break
+			}
+		}
 	}
 	host := u.Host
 	if u.Port() == "" {
 		host = net.JoinHostPort(u.Hostname(), "443")
 	}
+	var err error
 
 	// 1. Handshake mit Pruefung - nur das Zertifikat, kein HTTP.
 	d := &net.Dialer{Timeout: frist}
 	if c, err := tls.DialWithDialer(d, "tcp", host, &tls.Config{ServerName: u.Hostname()}); err != nil {
 		a.Zertifikat = fehlerArt(err)
-		if a.Zertifikat != "unbekannte-ca" && a.Zertifikat != "hostname" && a.Zertifikat != "zertifikat-ungueltig" {
-			return a // kein Handshake moeglich, HTTP-Fragen waeren sinnlos
+		// Zugangsdaten gehen ohne Pruefung nur heraus, wenn genau die
+		// dokumentierte Grenze vorliegt: ein Zertifikat einer CA, die der
+		// Container nicht kennt. Falscher Hostname, ungueltiges Zertifikat
+		// oder kein Handshake: abbrechen, nichts senden. Gegen eine CA
+		// pruefen kann die Probe nicht - der Broker gibt sie nicht ins
+		// Binding. Ein Gegenueber, das sich im Cluster-Netz als der Dienst
+		// ausgibt, bleibt damit eine Grenze dieser Probe (wie jeder App ohne
+		// CA).
+		if a.Zertifikat != "unbekannte-ca" {
+			return a
 		}
 	} else {
 		c.Close()
@@ -163,7 +190,7 @@ func anmeldung(b bindung) *anmeldeBefund {
 		a.Fehler = "keine-zugangsdaten"
 		return a
 	}
-	ziel := url.URL{Scheme: "https", Host: u.Host, Path: "/"}
+	ziel := url.URL{Scheme: "https", Host: host, Path: "/"}
 	c := &http.Client{
 		Timeout: frist,
 		Transport: &http.Transport{

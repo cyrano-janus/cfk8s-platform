@@ -146,3 +146,33 @@ func TestZahlOderText_LoestEscapesAuf(t *testing.T) {
 		}
 	}
 }
+
+// Ein Zertifikat, das nicht zum Namen passt, ist nicht die dokumentierte
+// Grenze: dann gehen keine Zugangsdaten heraus.
+func TestAnmeldung_FalscherHostnameSendetNichts(t *testing.T) {
+	var gesendet bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); ok {
+			gesendet = true
+		}
+	}))
+	defer srv.Close()
+	// Das Testzertifikat gilt fuer example.com und 127.0.0.1, nicht fuer localhost.
+	port := srv.URL[strings.LastIndex(srv.URL, ":")+1:]
+	a := anmeldung(bindungFuer("https://localhost:"+port, "admin", "geheim"))
+	if a == nil || a.Zertifikat == "unbekannte-ca" || a.Status != 0 || gesendet {
+		t.Errorf("got %+v, Zugangsdaten gesendet: %v", a, gesendet)
+	}
+}
+
+// fqdn-uri geht vor uri, wie bei der TCP-Probe.
+func TestAnmeldung_GleichesZielWieDieTCPProbe(t *testing.T) {
+	srv := geschuetzt()
+	defer srv.Close()
+	b := bindungFuer("https://kurzname-gibt-es-nicht:9200", "admin", "geheim")
+	b.Credentials.FqdnURI = srv.URL
+	a := anmeldung(b)
+	if a == nil || a.Ohne != 401 || a.Status != 200 {
+		t.Errorf("got %+v, want Messung gegen fqdn-uri", a)
+	}
+}

@@ -145,8 +145,10 @@ done
 if [ -n "$anmeldung" ]; then
   tls_feld() { printf '%s\n' "$anmeldung" | python3 -c 'import json,sys; b=json.load(sys.stdin); print(b.get(sys.argv[1],""))' "$1"; }
   check "TLS: Zertifikat ohne CA aus dem Binding nicht pruefbar (bekannte Grenze)" "unbekannte-ca" "tls_feld zertifikat"
-  check "TLS: ohne Zugangsdaten abgelehnt" "401" "tls_feld ohne"
-  check "TLS: Anmeldung aus der App mit den gebundenen Zugangsdaten" "200" "tls_feld status"
+  # Ein Check fuer beide Werte: ein offener Endpunkt (200/200) darf nicht als
+  # gelungene Anmeldung erscheinen.
+  check "TLS: Anmeldung aus der App - ohne Zugangsdaten 401, mit den gebundenen 200" "ohne=401 mit=200" \
+    'echo "ohne=$(tls_feld ohne) mit=$(tls_feld status)"'
 elif [ "$tls_erwartet" = true ]; then
   fail "TLS: Anmeldeprobe fehlt im Log" "erwartet fuer $ANGEBOT (https-uri)"
 fi
