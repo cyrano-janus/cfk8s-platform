@@ -28,8 +28,8 @@ type osTarget struct {
 }
 
 // opensearchTargetFrom verlangt `uri` mit https. Zugangsdaten aus `username`
-// und `password` ODER aus der userinfo der URI - beides zugleich ist
-// mehrdeutig und scheitert.
+// und `password`, aus der userinfo der URI oder aus beiden; stehen beide da,
+// muessen sie uebereinstimmen, sonst ist das mehrdeutig und scheitert.
 func opensearchTargetFrom(creds map[string]any) (osTarget, error) {
 	var t osTarget
 	raw, ok, err := credString(creds, "uri")

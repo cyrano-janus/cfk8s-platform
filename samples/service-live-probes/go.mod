@@ -5,9 +5,8 @@ module service-live-probes
 // 1.26.10 aus demselben Grund wie in samples/db-probe/go.mod.
 go 1.26.10
 
-// Nur die direkten Abhaengigkeiten. go.sum und die indirekten Eintraege
-// entstehen erst durch `go mod tidy` (braucht Netz) - sie werden hier
-// absichtlich nicht von Hand geschrieben.
+// go.sum und die indirekten Eintraege sind eingecheckt; der Build braucht
+// kein Netz, sobald die Module im Cache liegen.
 require (
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/rabbitmq/amqp091-go v1.10.0

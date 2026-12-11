@@ -1,4 +1,4 @@
-// service-live-probe: ein Programm, drei Anwendungen. PROBE_SERVICE waehlt,
+// service-live-probe: ein Programm, vier Anwendungen. PROBE_SERVICE waehlt,
 // welcher Dienst geprueft wird (postgresql, rabbitmq, opensearch). Die
 // Pruefung laeuft beim Start und danach periodisch; jedes Ergebnis steht als
 // eine Zeile "PROBE PASS|FAIL|NOT_CONFIGURED {json}" auf stdout (cf logs).

@@ -46,7 +46,6 @@ manifest-pgvector.yml     wie manifest-postgresql.yml, aber PROBE_PGVECTOR=true
 
 ```sh
 cd samples/service-live-probes
-go mod tidy                 # einmalig: schreibt go.sum und indirekte Abhaengigkeiten (braucht Netz)
 gofmt -l .                  # erwartet: keine Ausgabe
 go vet ./...
 go test -count=1 ./...
@@ -66,7 +65,7 @@ Instanz.
 
 ```sh
 cf push -f manifest-postgresql.yml --var binding_name=<BINDING_NAME> --no-start
-cf bind-service live-probe-postgresql <SERVICE_INSTANCE> --binding-name <BINDING_NAME>
+cf bind-service live-probe-postgresql <SERVICE_INSTANCE>   # ohne --binding-name: BINDING_NAME = Instanzname
 cf start live-probe-postgresql
 cf logs live-probe-postgresql | grep 'PROBE '
 ```
@@ -98,7 +97,7 @@ Instanz von `live-probe-postgresql`. `<PGVECTOR_INSTANCE>` und
 
 ```sh
 cf push -f manifest-pgvector.yml --var binding_name=<PGVECTOR_BINDING_NAME> --no-start
-cf bind-service live-probe-pgvector <PGVECTOR_INSTANCE> --binding-name <PGVECTOR_BINDING_NAME>
+cf bind-service live-probe-pgvector <PGVECTOR_INSTANCE>   # BINDING_NAME = Instanzname
 cf start live-probe-pgvector
 cf logs live-probe-pgvector | grep 'PROBE '
 ```
