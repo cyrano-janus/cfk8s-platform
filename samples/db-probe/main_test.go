@@ -2,49 +2,91 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func bindungFuer(uri, user, pass string) bindung {
 	var b bindung
 	b.Name = "os"
-	b.Credentials.URI, b.Credentials.Username, b.Credentials.Password = uri, user, pass
+	b.Credentials.URI = uri
+	b.Credentials.Username, b.Credentials.Password = zahlOderText(user), zahlOderText(pass)
 	return b
 }
 
-func TestAnmeldung(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// Wie OpenSearch: ohne gueltige Zugangsdaten 401.
+func geschuetzt() *httptest.Server {
+	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, p, ok := r.BasicAuth(); !ok || u != "admin" || p != "geheim" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
+}
+
+func ohneGeheimnis(t *testing.T, name string, a *anmeldeBefund, host string) {
+	t.Helper()
+	roh, _ := json.Marshal(a)
+	if strings.Contains(string(roh), "geheim") || strings.Contains(string(roh), host) {
+		t.Errorf("%s: Befund enthaelt Zugangsdaten oder Adresse: %s", name, roh)
+	}
+}
+
+func TestAnmeldung(t *testing.T) {
+	srv := geschuetzt()
 	defer srv.Close()
 	host := strings.TrimPrefix(srv.URL, "https://")
 
 	fall := []struct {
 		name, uri, user, pass string
-		zert                  string
-		status                int
+		ohne, status          int
+		fehler                string
 	}{
-		{"Felder", "https://" + host, "admin", "geheim", "unbekannte-ca", 200},
-		{"nur uri", "https://admin:geheim@" + host, "", "", "unbekannte-ca", 200},
-		{"falsches Passwort", "https://" + host, "admin", "falsch", "unbekannte-ca", 401},
+		{"Felder", "https://" + host, "admin", "geheim", 401, 200, ""},
+		{"nur uri", "https://admin:geheim@" + host, "", "", 401, 200, ""},
+		{"falsches Passwort", "https://" + host, "admin", "falsch", 401, 401, ""},
+		{"keine Zugangsdaten", "https://" + host, "", "", 0, 0, "keine-zugangsdaten"},
 	}
 	for _, f := range fall {
 		a := anmeldung(bindungFuer(f.uri, f.user, f.pass))
-		if a == nil || a.Zertifikat != f.zert || a.Status != f.status {
-			t.Errorf("%s: got %+v, want zertifikat=%s status=%d", f.name, a, f.zert, f.status)
+		if a == nil || a.Zertifikat != "unbekannte-ca" || a.Ohne != f.ohne || a.Status != f.status || a.Fehler != f.fehler {
+			t.Errorf("%s: got %+v, want zertifikat=unbekannte-ca ohne=%d status=%d fehler=%q",
+				f.name, a, f.ohne, f.status, f.fehler)
 			continue
 		}
-		roh, _ := json.Marshal(a)
-		if strings.Contains(string(roh), "geheim") || strings.Contains(string(roh), host) {
-			t.Errorf("%s: Befund enthaelt Zugangsdaten oder Adresse: %s", f.name, roh)
-		}
+		ohneGeheimnis(t, f.name, a, host)
+	}
+}
+
+// Ein offener Endpunkt antwortet auch ohne Zugangsdaten mit 200. Der Befund
+// muss das zeigen (ohne=200), damit die Probe ihn nicht als Anmeldung zaehlt.
+func TestAnmeldung_OffenerEndpunktIstErkennbar(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer srv.Close()
+	a := anmeldung(bindungFuer(srv.URL, "admin", "geheim"))
+	if a == nil || a.Ohne != 200 || a.Status != 200 {
+		t.Errorf("got %+v, want ohne=200 status=200", a)
+	}
+}
+
+// Eine Weiterleitung wird nicht verfolgt: die Zugangsdaten gehen nur an das
+// gemessene Ziel, und der Status ist der des Ziels.
+func TestAnmeldung_FolgtKeinerWeiterleitung(t *testing.T) {
+	var angekommen bool
+	fremd := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { angekommen = true }))
+	defer fremd.Close()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, fremd.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	a := anmeldung(bindungFuer(srv.URL, "admin", "geheim"))
+	if a == nil || a.Status != http.StatusFound || angekommen {
+		t.Errorf("got %+v, fremdes Ziel erreicht: %v", a, angekommen)
 	}
 }
 
@@ -56,10 +98,51 @@ func TestAnmeldung_NurFuerHTTPS(t *testing.T) {
 	}
 }
 
-func TestAnmeldung_GesperrterWegOhneAdresseImFehler(t *testing.T) {
-	// 192.0.2.0/24 ist TEST-NET-1: nicht geroutet, die Verbindung laeuft in die Frist.
-	a := anmeldung(bindungFuer("https://u:geheim@192.0.2.1:9200", "", ""))
-	if a == nil || a.Zertifikat != "fehler" || a.Fehler == "" || strings.Contains(a.Fehler, "192.0.2.1") {
-		t.Errorf("got %+v", a)
+// Ein Dienst, der die Verbindung annimmt, aber nie antwortet: der Handshake
+// laeuft in die Frist, gemeldet als timeout - lokal, ohne fremdes Netz.
+func TestAnmeldung_HaengenderHandshakeIstTimeout(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	start := time.Now()
+	a := anmeldung(bindungFuer("https://u:geheim@"+l.Addr().String(), "", ""))
+	if a == nil || a.Zertifikat != "timeout" {
+		t.Errorf("got %+v, want zertifikat=timeout", a)
+	}
+	if d := time.Since(start); d > frist+2*time.Second {
+		t.Errorf("Frist nicht eingehalten: %s", d)
+	}
+	ohneGeheimnis(t, "timeout", a, l.Addr().String())
+}
+
+// Ein Feld mit anderem JSON-Typ darf das Lesen der Bindungen nicht abbrechen,
+// sonst fiele auch die TCP-Probe fuer PostgreSQL aus.
+func TestAlleBindungen_FremderTypBrichtNichtAb(t *testing.T) {
+	t.Setenv("VCAP_SERVICES", `{"x":[{"name":"db","credentials":{"uri":"postgresql://h:5432/d","username":42,"password":true}}]}`)
+	if bs := alleBindungen(); len(bs) != 1 {
+		t.Errorf("got %d Bindungen, want 1", len(bs))
+	}
+	if zs := ziele(); len(zs) != 1 {
+		t.Errorf("got %d Ziele, want 1", len(zs))
+	}
+}
+
+func TestZahlOderText_LoestEscapesAuf(t *testing.T) {
+	var z zahlOderText
+	for roh, want := range map[string]string{`"a\"b\\c"`: `a"b\c`, `5432`: "5432", `"9200"`: "9200"} {
+		if err := json.Unmarshal([]byte(roh), &z); err != nil || string(z) != want {
+			t.Errorf("%s: got %q, want %q", roh, z, want)
+		}
 	}
 }

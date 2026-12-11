@@ -123,21 +123,33 @@ check "gesperrt: Kubernetes-API auf 443 bleibt zu (keine breite Freigabe)" "aufg
 # Bindungen mit https-uri (OpenSearch) misst die Probe zusaetzlich bis zur
 # Anmeldung (samples/db-probe/main.go, anmeldung). Erwartet: das Zertifikat
 # ist dem Container unbekannt - die CA steht nicht im Binding, eine bekannte
-# Grenze des Brokers -, die Anmeldung mit den gebundenen Zugangsdaten gelingt.
+# Grenze des Brokers -, ohne Zugangsdaten lehnt der Dienst ab (401), mit den
+# gebundenen nimmt er an (200). Erst beides zusammen belegt die Anmeldung.
+# Die Probe misst im Hintergrund; ihr Befund kann nach dem Start kommen.
 anmeldung=""
-for _ in $(seq 1 6); do
-  anmeldung=$(cf logs "$APP" --recent 2>/dev/null | sed -n 's/.*PROBE-TLS \({.*}\)$/\1/p' | head -1)
+tls_erwartet=false
+case "$ANGEBOT" in opensearch*) tls_erwartet=true ;; esac
+for i in $(seq 1 12); do
+  anmeldung=$(cf logs "$APP" --recent 2>/dev/null | tr -d '\r' \
+    | sed -n 's/.*PROBE-TLS \({.*}\)[[:space:]]*$/\1/p' \
+    | python3 -c '
+import json,sys
+for line in sys.stdin:
+    try: b=json.loads(line)
+    except Exception: continue
+    if b.get("dienst")==sys.argv[1]: print(line.strip()); break' "$DB")
   [ -n "$anmeldung" ] && break
-  case "$ANGEBOT" in opensearch*) sleep 5 ;; *) break ;; esac
+  [ "$tls_erwartet" = true ] || break
+  [ "$i" -lt 12 ] && sleep 5
 done
 if [ -n "$anmeldung" ]; then
   tls_feld() { printf '%s\n' "$anmeldung" | python3 -c 'import json,sys; b=json.load(sys.stdin); print(b.get(sys.argv[1],""))' "$1"; }
   check "TLS: Zertifikat ohne CA aus dem Binding nicht pruefbar (bekannte Grenze)" "unbekannte-ca" "tls_feld zertifikat"
+  check "TLS: ohne Zugangsdaten abgelehnt" "401" "tls_feld ohne"
   check "TLS: Anmeldung aus der App mit den gebundenen Zugangsdaten" "200" "tls_feld status"
-elif [ "${ANGEBOT#opensearch}" != "$ANGEBOT" ]; then
+elif [ "$tls_erwartet" = true ]; then
   fail "TLS: Anmeldeprobe fehlt im Log" "erwartet fuer $ANGEBOT (https-uri)"
 fi
-
 # Die Policy ist das, was Calico tatsaechlich durchsetzt. Sie entsteht nur,
 # solange eine App im Space laeuft - deshalb hier und nicht in verify.
 asg=$(cf curl "/v3/security_groups?names=backing-services" 2>/dev/null \

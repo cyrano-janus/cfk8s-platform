@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -55,6 +56,13 @@ type befund struct {
 type zahlOderText string
 
 func (z *zahlOderText) UnmarshalJSON(b []byte) error {
+	// Erst als Zeichenkette, damit Escapes (etwa \" in einem Passwort)
+	// richtig aufgeloest werden; alles andere roh.
+	var text string
+	if json.Unmarshal(b, &text) == nil {
+		*z = zahlOderText(text)
+		return nil
+	}
 	*z = zahlOderText(strings.Trim(string(b), `"`))
 	return nil
 }
@@ -66,8 +74,8 @@ type bindung struct {
 		Port     zahlOderText `json:"port"`
 		FqdnURI  string       `json:"fqdn-uri"`
 		URI      string       `json:"uri"`
-		Username string       `json:"username"`
-		Password string       `json:"password"`
+		Username zahlOderText `json:"username"`
+		Password zahlOderText `json:"password"`
 	} `json:"credentials"`
 }
 
@@ -76,19 +84,30 @@ type bindung struct {
 // darueber, ob TLS-Handshake und Anmeldung mit den gebundenen Zugangsdaten
 // gelingen.
 //
-// Gemessen wird zweimal. Erst mit den Wurzelzertifikaten des Containers: das
-// ist, was eine Anwendung ohne eigene Vorkehrung erlebt. Der Broker gibt die
-// CA nicht ins Binding (docs/de/known-issues.md im Broker), also ist hier
-// "unbekannte-ca" der erwartete Befund - aendert er sich, hat sich die Grenze
-// verschoben. Dann ohne Zertifikatspruefung: nur so laesst sich die Anmeldung
-// selbst beurteilen. Der HTTP-Status sagt es: 200 angenommen, 401 abgelehnt.
+// Drei getrennte Messungen, damit ein Befund nicht den anderen verdeckt:
+//   - zertifikat: der TLS-Handshake mit den Wurzelzertifikaten des
+//     Containers - das, was eine Anwendung ohne eigene Vorkehrung erlebt. Der
+//     Broker gibt die CA nicht ins Binding (docs/de/known-issues.md im
+//     Broker), also ist "unbekannte-ca" der erwartete Befund; aendert er sich,
+//     hat sich die Grenze verschoben.
+//   - ohne: GET / ohne Zugangsdaten. Nur wenn der Dienst hier ablehnt (401),
+//     beweist ein 200 mit Zugangsdaten die Anmeldung und nicht bloss einen
+//     offenen Endpunkt.
+//   - status: GET / mit den gebundenen Zugangsdaten.
+//
+// Die beiden HTTP-Fragen laufen ohne Zertifikatspruefung (sonst liesse sich
+// die Anmeldung bei unbekannter CA gar nicht beurteilen) und folgen KEINER
+// Weiterleitung: sonst koennten die Zugangsdaten das gemessene Ziel verlassen,
+// und ein 200 kaeme von woanders.
 //
 // Keine Zugangsdaten und keine Adresse im Befund: Fehler werden nur nach
-// ihrer Art gemeldet, weil Fehlertexte von net/http die URL enthalten.
+// ihrer Art gemeldet, ermittelt am Fehlertyp, nicht am Text - Fehlertexte von
+// net/http enthalten die URL.
 type anmeldeBefund struct {
 	Dienst     string `json:"dienst"`
-	Zertifikat string `json:"zertifikat"` // geprueft | unbekannte-ca | fehler
-	Status     int    `json:"status"`
+	Zertifikat string `json:"zertifikat"` // geprueft | unbekannte-ca | hostname | zertifikat-ungueltig | timeout | abgewiesen | anders
+	Ohne       int    `json:"ohne"`       // HTTP-Status ohne Zugangsdaten, 0 = keine Antwort
+	Status     int    `json:"status"`     // HTTP-Status mit Zugangsdaten, 0 = keine Antwort
 	Fehler     string `json:"fehler,omitempty"`
 }
 
@@ -96,6 +115,7 @@ func fehlerArt(err error) string {
 	var ua x509.UnknownAuthorityError
 	var hn x509.HostnameError
 	var ci x509.CertificateInvalidError
+	var ne net.Error
 	switch {
 	case errors.As(err, &ua):
 		return "unbekannte-ca"
@@ -103,10 +123,10 @@ func fehlerArt(err error) string {
 		return "hostname"
 	case errors.As(err, &ci):
 		return "zertifikat-ungueltig"
-	case strings.Contains(err.Error(), "timeout"):
-		return "timeout"
-	case strings.Contains(err.Error(), "refused"):
+	case errors.Is(err, syscall.ECONNREFUSED):
 		return "abgewiesen"
+	case errors.As(err, &ne) && ne.Timeout():
+		return "timeout"
 	}
 	return "anders"
 }
@@ -116,18 +136,44 @@ func anmeldung(b bindung) *anmeldeBefund {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil
 	}
-	user, pass := b.Credentials.Username, b.Credentials.Password
+	a := &anmeldeBefund{Dienst: b.Name}
+	user, pass := string(b.Credentials.Username), string(b.Credentials.Password)
 	if user == "" && u.User != nil {
 		user = u.User.Username()
 		pass, _ = u.User.Password()
 	}
+	host := u.Host
+	if u.Port() == "" {
+		host = net.JoinHostPort(u.Hostname(), "443")
+	}
+
+	// 1. Handshake mit Pruefung - nur das Zertifikat, kein HTTP.
+	d := &net.Dialer{Timeout: frist}
+	if c, err := tls.DialWithDialer(d, "tcp", host, &tls.Config{ServerName: u.Hostname()}); err != nil {
+		a.Zertifikat = fehlerArt(err)
+		if a.Zertifikat != "unbekannte-ca" && a.Zertifikat != "hostname" && a.Zertifikat != "zertifikat-ungueltig" {
+			return a // kein Handshake moeglich, HTTP-Fragen waeren sinnlos
+		}
+	} else {
+		c.Close()
+		a.Zertifikat = "geprueft"
+	}
+
+	if user == "" {
+		a.Fehler = "keine-zugangsdaten"
+		return a
+	}
 	ziel := url.URL{Scheme: "https", Host: u.Host, Path: "/"}
-	frage := func(ohnePruefung bool) (int, error) {
-		c := &http.Client{Timeout: frist, Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: ohnePruefung}, //nolint:gosec // bewusst, siehe oben
-		}}
+	c := &http.Client{
+		Timeout: frist,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // bewusst, siehe oben
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	frage := func(mitZugang bool) (int, error) {
 		req, _ := http.NewRequest(http.MethodGet, ziel.String(), nil)
-		if user != "" {
+		if mitZugang {
 			req.SetBasicAuth(user, pass)
 		}
 		res, err := c.Do(req)
@@ -137,20 +183,13 @@ func anmeldung(b bindung) *anmeldeBefund {
 		res.Body.Close()
 		return res.StatusCode, nil
 	}
-	a := &anmeldeBefund{Dienst: b.Name, Zertifikat: "geprueft"}
-	status, err := frage(false)
-	if err != nil {
-		a.Zertifikat = fehlerArt(err)
-		if a.Zertifikat != "unbekannte-ca" && a.Zertifikat != "hostname" && a.Zertifikat != "zertifikat-ungueltig" {
-			a.Zertifikat, a.Fehler = "fehler", a.Zertifikat
-			return a
-		}
-		if status, err = frage(true); err != nil {
-			a.Fehler = fehlerArt(err)
-			return a
-		}
+	if a.Ohne, err = frage(false); err != nil {
+		a.Fehler = "ohne: " + fehlerArt(err)
+		return a
 	}
-	a.Status = status
+	if a.Status, err = frage(true); err != nil {
+		a.Fehler = "mit: " + fehlerArt(err)
+	}
 	return a
 }
 
@@ -255,12 +294,16 @@ func main() {
 		roh, _ := json.Marshal(b)
 		log.Printf("PROBE %s", roh)
 	}
-	for _, b := range alleBindungen() {
-		if a := anmeldung(b); a != nil {
-			roh, _ := json.Marshal(a)
-			log.Printf("PROBE-TLS %s", roh)
+	// Die Anmeldeprobe kann je Bindung mehrere Fristen dauern; im Hintergrund,
+	// damit der Health Check nicht auf sie wartet.
+	go func() {
+		for _, b := range alleBindungen() {
+			if a := anmeldung(b); a != nil {
+				roh, _ := json.Marshal(a)
+				log.Printf("PROBE-TLS %s", roh)
+			}
 		}
-	}
+	}()
 
 	mux := http.NewServeMux()
 	// Der Health Check darf NICHT von der Messung abhaengen. Sonst stirbt die
