@@ -14,7 +14,10 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -59,11 +62,108 @@ func (z *zahlOderText) UnmarshalJSON(b []byte) error {
 type bindung struct {
 	Name        string `json:"name"`
 	Credentials struct {
-		Host    string       `json:"host"`
-		Port    zahlOderText `json:"port"`
-		FqdnURI string       `json:"fqdn-uri"`
-		URI     string       `json:"uri"`
+		Host     string       `json:"host"`
+		Port     zahlOderText `json:"port"`
+		FqdnURI  string       `json:"fqdn-uri"`
+		URI      string       `json:"uri"`
+		Username string       `json:"username"`
+		Password string       `json:"password"`
 	} `json:"credentials"`
+}
+
+// Zweite Frage, nur fuer Bindungen mit https-uri (etwa OpenSearch): kommt die
+// Anwendung nicht nur durch, sondern auch HINEIN? Ein offener Port sagt nichts
+// darueber, ob TLS-Handshake und Anmeldung mit den gebundenen Zugangsdaten
+// gelingen.
+//
+// Gemessen wird zweimal. Erst mit den Wurzelzertifikaten des Containers: das
+// ist, was eine Anwendung ohne eigene Vorkehrung erlebt. Der Broker gibt die
+// CA nicht ins Binding (docs/de/known-issues.md im Broker), also ist hier
+// "unbekannte-ca" der erwartete Befund - aendert er sich, hat sich die Grenze
+// verschoben. Dann ohne Zertifikatspruefung: nur so laesst sich die Anmeldung
+// selbst beurteilen. Der HTTP-Status sagt es: 200 angenommen, 401 abgelehnt.
+//
+// Keine Zugangsdaten und keine Adresse im Befund: Fehler werden nur nach
+// ihrer Art gemeldet, weil Fehlertexte von net/http die URL enthalten.
+type anmeldeBefund struct {
+	Dienst     string `json:"dienst"`
+	Zertifikat string `json:"zertifikat"` // geprueft | unbekannte-ca | fehler
+	Status     int    `json:"status"`
+	Fehler     string `json:"fehler,omitempty"`
+}
+
+func fehlerArt(err error) string {
+	var ua x509.UnknownAuthorityError
+	var hn x509.HostnameError
+	var ci x509.CertificateInvalidError
+	switch {
+	case errors.As(err, &ua):
+		return "unbekannte-ca"
+	case errors.As(err, &hn):
+		return "hostname"
+	case errors.As(err, &ci):
+		return "zertifikat-ungueltig"
+	case strings.Contains(err.Error(), "timeout"):
+		return "timeout"
+	case strings.Contains(err.Error(), "refused"):
+		return "abgewiesen"
+	}
+	return "anders"
+}
+
+func anmeldung(b bindung) *anmeldeBefund {
+	u, err := url.Parse(b.Credentials.URI)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil
+	}
+	user, pass := b.Credentials.Username, b.Credentials.Password
+	if user == "" && u.User != nil {
+		user = u.User.Username()
+		pass, _ = u.User.Password()
+	}
+	ziel := url.URL{Scheme: "https", Host: u.Host, Path: "/"}
+	frage := func(ohnePruefung bool) (int, error) {
+		c := &http.Client{Timeout: frist, Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: ohnePruefung}, //nolint:gosec // bewusst, siehe oben
+		}}
+		req, _ := http.NewRequest(http.MethodGet, ziel.String(), nil)
+		if user != "" {
+			req.SetBasicAuth(user, pass)
+		}
+		res, err := c.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		res.Body.Close()
+		return res.StatusCode, nil
+	}
+	a := &anmeldeBefund{Dienst: b.Name, Zertifikat: "geprueft"}
+	status, err := frage(false)
+	if err != nil {
+		a.Zertifikat = fehlerArt(err)
+		if a.Zertifikat != "unbekannte-ca" && a.Zertifikat != "hostname" && a.Zertifikat != "zertifikat-ungueltig" {
+			a.Zertifikat, a.Fehler = "fehler", a.Zertifikat
+			return a
+		}
+		if status, err = frage(true); err != nil {
+			a.Fehler = fehlerArt(err)
+			return a
+		}
+	}
+	a.Status = status
+	return a
+}
+
+func alleBindungen() []bindung {
+	var gruppen map[string][]bindung
+	if json.Unmarshal([]byte(os.Getenv("VCAP_SERVICES")), &gruppen) != nil {
+		return nil
+	}
+	var out []bindung
+	for _, bs := range gruppen {
+		out = append(out, bs...)
+	}
+	return out
 }
 
 // Bevorzugt wird der vollstaendige Name aus fqdn-uri. Das Feld `host` traegt
@@ -154,6 +254,12 @@ func main() {
 	for _, b := range alleBefunde() {
 		roh, _ := json.Marshal(b)
 		log.Printf("PROBE %s", roh)
+	}
+	for _, b := range alleBindungen() {
+		if a := anmeldung(b); a != nil {
+			roh, _ := json.Marshal(a)
+			log.Printf("PROBE-TLS %s", roh)
+		}
 	}
 
 	mux := http.NewServeMux()
