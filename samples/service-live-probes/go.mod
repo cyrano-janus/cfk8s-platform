@@ -9,7 +9,7 @@ go 1.26.10
 // kein Netz, sobald die Module im Cache liegen.
 require (
 	github.com/jackc/pgx/v5 v5.7.6
-	github.com/rabbitmq/amqp091-go v1.10.0
+	github.com/rabbitmq/amqp091-go v1.14.0
 )
 
 require (
