@@ -89,6 +89,9 @@ Aufbau wartet auf die Calico-v3-API, bevor er die Netzwerkregeln installiert.
 Service-Netz des Clusters ab; ohne die Gruppe läuft jeder Verbindungsversuch
 einer App zu ihrer Datenbank in einen `i/o timeout`. Gemessen mit
 `db-probe` ([cfk8s-samples](https://github.com/cyrano-janus/cfk8s-samples)): mit Gruppe 3 ms, ohne Gruppe fünf Sekunden bis zum Timeout.
+Die Test-Apps liegen in diesem eigenen Repo; `make asg-probe` und
+`make live-probes` erwarten es neben diesem Repo (`../cfk8s-samples`) oder
+unter dem Pfad in `SAMPLES_DIR` und nennen beim Lauf den benutzten Commit.
 Die Gruppe wirkt nur, wenn der `policy-agent` sie in eine Calico-Policy
 übersetzt. `make cf-up` installiert ihn, ein älterer Cluster holt ihn mit
 `make cf-networking` nach. Ob der Weg wirklich offen ist und ein anderer zu
