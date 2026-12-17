@@ -3,16 +3,20 @@
 # Version - nur lesend, aendert nichts an der Plattform.
 #
 # Quelle der Versionen ist dieselbe, aus der die Plattform laedt: die Images
-# unter ghcr.io/cloudfoundry/k8s/<name>-buildpack (versions.yaml des Upstreams,
-# fuer Go GO_BUILDPACK_IMAGE in versions.env). Die installierte Version steht
+# unter $BUILDPACK_REGISTRY/<name>-buildpack (versions.env; dieselbe Registry
+# wie in der versions.yaml des Upstreams). Die installierte Version steht
 # im Dateinamen des Pakets, das CF meldet (z. B. go-buildpack-cflinuxfs4-v1.12.0.zip).
 #
-# Exit 0: alles aktuell. Exit 3: mindestens ein neueres Buildpack verfuegbar.
-# Exit 1: Pruefung nicht moeglich (keine CF-Sitzung, Registry nicht erreichbar).
-# Eine Zeile je Buildpack, maschinenlesbar genug fuer eine regelmaessige
-# Meldung: "AKTUELL|NEUER|UNBEKANNT <name> <installiert> <neueste>".
+# Exit 0: alles aktuell und wie in versions.env.
+# Exit 3: ein neueres Buildpack verfuegbar oder installiert != versions.env
+#         (z. B. nach make cf-up ohne make cf-buildpacks).
+# Exit 1: Pruefung nicht (vollstaendig) moeglich - keine CF-Sitzung oder die
+#         Registry nennt fuer ein Buildpack keine Version. Hat Vorrang vor 3.
+# Eine Zeile je Buildpack: "AKTUELL|NEUER|UNBEKANNT <name> <installiert> <neueste>",
+# dazu "ABWEICHT <name> <installiert> <soll>" bei Abweichung von versions.env.
 set -uo pipefail
-cd "$(dirname "$0")/.." && set -a && . versions.env && set +a
+cd "$(dirname "$0")/.." && set -a && . ./versions.env && set +a \
+  || { echo "versions.env nicht lesbar" >&2; exit 1; }
 
 command -v crane >/dev/null || { echo "crane fehlt (make cf-tools)" >&2; exit 1; }
 json=$(cf curl "/v3/buildpacks?per_page=200" 2>/dev/null) \
@@ -43,19 +47,27 @@ for name in sorted(v):
 
 [ -n "$installiert" ] || { echo "keine Buildpacks gefunden" >&2; exit 1; }
 
-neuer=0
+neuer=0; unbekannt=0
 while IFS=$'\t' read -r name ist; do
-  image="ghcr.io/cloudfoundry/k8s/${name//_/-}"
-  [ "$name" = go_buildpack ] && image="$GO_BUILDPACK_IMAGE"
+  image="$BUILDPACK_REGISTRY/${name//_/-}"
   neueste=$(crane ls "$image" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)
   if [ -z "$neueste" ]; then
     echo "UNBEKANNT $name $ist -"
+    unbekannt=1
   elif [ "$(printf '%s\n%s\n' "$ist" "$neueste" | sort -V | tail -1)" != "$ist" ]; then
     echo "NEUER     $name $ist $neueste"
     neuer=1
   else
     echo "AKTUELL   $name $ist $neueste"
   fi
+  # Soll aus versions.env, z. B. GO_BUILDPACK_TAG fuer go_buildpack.
+  var="$(printf '%s' "${name%_buildpack}" | tr '[:lower:]' '[:upper:]')_BUILDPACK_TAG"
+  soll="${!var:-}"
+  if [ -n "$soll" ] && [ "$soll" != "$ist" ]; then
+    echo "ABWEICHT  $name $ist $soll"
+    neuer=1
+  fi
 done <<< "$installiert"
 
+[ "$unbekannt" = 0 ] || exit 1
 [ "$neuer" = 0 ] || exit 3
