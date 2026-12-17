@@ -53,10 +53,14 @@ SAMPLES_DIR="${SAMPLES_DIR:-../cfk8s-samples}"
 SRC="$SAMPLES_DIR/service-live-probes"
 # Probe-Code und Skript liegen nicht mehr im selben Commit: der Lauf nennt,
 # welcher Stand der Test-Apps gemessen hat.
-if stand=$(git -C "$SAMPLES_DIR" rev-parse --short HEAD 2>/dev/null); then
-  git -C "$SAMPLES_DIR" diff --quiet HEAD 2>/dev/null || stand="$stand mit lokalen Aenderungen"
+# Nur ein eigener Checkout zaehlt (nicht ein Ordner in einem fremden Repo);
+# "lokale Aenderungen" schliesst neue, nicht eingecheckte Dateien ein.
+wurzel=$(git -C "$SAMPLES_DIR" rev-parse --show-toplevel 2>/dev/null) || wurzel=""
+if [ -n "$wurzel" ] && [ "$wurzel" = "$(cd "$SAMPLES_DIR" && pwd -P)" ] \
+   && stand=$(git -C "$SAMPLES_DIR" rev-parse --short HEAD 2>/dev/null); then
+  [ -z "$(git -C "$SAMPLES_DIR" status --porcelain 2>/dev/null)" ] || stand="$stand mit lokalen Aenderungen"
 else
-  stand="kein git-Checkout"
+  stand="kein eigener git-Checkout"
 fi
 echo "Test-Apps: $SAMPLES_DIR @ $stand"
 NS=osb-instances
