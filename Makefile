@@ -176,6 +176,33 @@ cf-buildpack-python: cf-tools
 	 done
 	@cf buildpacks | grep python_buildpack
 
+## cf-buildpacks: go/binary/java/nodejs auf die Staende aus versions.env heben
+cf-buildpacks: cf-tools
+	@# Wie cf-buildpack-python, aber Versionen aus versions.env statt aus der
+	@# versions.yaml des Upstreams - die Begruendung steht dort. Name und
+	@# Position bleiben, cf update-buildpack tauscht nur das Paket je Stack;
+	@# laufende Apps behalten ihr Droplet bis zum naechsten Restage.
+	@mkdir -p "$(CF_STATE_DIR)/buildpacks" && cd "$(CF_STATE_DIR)/buildpacks" && \
+	 for bp in go:$(GO_BUILDPACK_TAG) binary:$(BINARY_BUILDPACK_TAG) \
+	           java:$(JAVA_BUILDPACK_TAG) nodejs:$(NODEJS_BUILDPACK_TAG); do \
+	   name=$${bp%%:*}; tag=$${bp#*:}; \
+	   if [ ! -f $$name-buildpack-cflinuxfs4-v$$tag.zip ]; then \
+	     echo ">> $$name-buildpack $$tag exportieren"; \
+	     crane export "$(BUILDPACK_REGISTRY)/$$name-buildpack:$$tag" - | tar -x -f - || exit 1; \
+	   fi; \
+	   for stack in cflinuxfs4 cflinuxfs5; do \
+	     zip=$$name-buildpack-$$stack-v$$tag.zip; \
+	     test -f "$$zip" || { echo "fehlt: $$zip" >&2; exit 1; }; \
+	     cf update-buildpack $${name}_buildpack -p "$$zip" -s $$stack >/dev/null || exit 1; \
+	     echo "   $${name}_buildpack $$tag ($$stack)"; \
+	   done; \
+	 done
+	@cf buildpacks | grep -E "^ *[0-9]+ +(go|binary|java|nodejs)_buildpack"
+
+## buildpack-check: installierte Buildpacks gegen die neuesten Versionen (nur lesend)
+buildpack-check:
+	@bash ops/buildpack-check.sh
+
 ## cf-staging-disk: Staging-Platte auf 8 GB (cf/capi-overrides.yaml), noetig fuer CNB
 cf-staging-disk: cf-tools
 	@# Der Upstream-Helmfile setzt die Werte des capi-Charts, kennt aber keine
@@ -578,6 +605,6 @@ down:
 	 read -r answer && [ "$$answer" = '$(KIND_CLUSTER_NAME)' ] && \
 	 KIND_EXPERIMENTAL_PROVIDER=docker kind delete cluster --name '$(KIND_CLUSTER_NAME)' --kubeconfig "$(CF_STATE_DIR)/kubeconfig"
 
-.PHONY: live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-staging-disk deps pki services broker broker-image broker-crds \
+.PHONY: live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-buildpacks buildpack-check cf-staging-disk deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
         register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke asg-probe conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down stratos stratos-ui stratos-cf stratos-k8s stratos-proxy host-proxy stratos-down down
