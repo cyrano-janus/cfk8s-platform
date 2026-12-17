@@ -12,7 +12,7 @@ die nur im Cluster steht, ist nach dem nächsten Neuaufbau weg.
 Erlaubt den Weg zu den Diensten des Brokers. **Unter Calico — der CNI dieser
 Plattform — reicht sie.** Gemessen: mit ihr erreicht eine Anwendung ihre
 Datenbank in 3 ms, ohne sie läuft derselbe Versuch nach fünf Sekunden in einen
-`i/o timeout` (FINDINGS #32, `samples/db-probe`).
+`i/o timeout` (FINDINGS #32, `db-probe` aus cfk8s-samples).
 
 Der `policy-agent` übersetzt sie in eine `NetworkPolicy` (projectcalico.org) im
 Namespace `cf-workloads`, benannt nach der ASG-GUID, und behält dabei die
