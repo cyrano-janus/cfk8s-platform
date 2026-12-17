@@ -8,7 +8,7 @@
 # ihn BENUTZEN kann: Anmeldung und SQL bei PostgreSQL (dazu die
 # vector-Erweiterung bei pgvector), eine Nachricht hin und zurueck bei RabbitMQ,
 # den Cluster-Status bei OpenSearch. Das Programm steht in
-# samples/service-live-probes; je Dienst laeuft es als eigene App.
+# service-live-probes aus cfk8s-samples; je Dienst laeuft es als eigene App.
 #
 # ABLAUF JE DIENST
 #
@@ -44,7 +44,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
 SPACE="${LIVE_PROBES_SPACE:-live-probes}"
 AUSWAHL="${LIVE_PROBES:-postgresql pgvector rabbitmq opensearch}"
-SRC=samples/service-live-probes
+# Die Test-Apps liegen seit 2026-12-17 im eigenen Repo cfk8s-samples,
+# standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad.
+SAMPLES_DIR="${SAMPLES_DIR:-../cfk8s-samples}"
+[ -d "$SAMPLES_DIR/service-live-probes" ] || { fail "Test-App fehlt: $SAMPLES_DIR/service-live-probes" \
+  "git clone git@github.com:cyrano-janus/cfk8s-samples.git ../cfk8s-samples oder SAMPLES_DIR setzen"; finish; }
+SRC="$SAMPLES_DIR/service-live-probes"
 NS=osb-instances
 
 aktuell_app=""; aktuell_inst=""

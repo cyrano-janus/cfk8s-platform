@@ -1,4 +1,0 @@
-applications:
-- name: php-hello
-  memory: 256M
-  instances: 1

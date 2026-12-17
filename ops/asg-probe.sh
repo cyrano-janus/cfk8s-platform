@@ -31,6 +31,12 @@
 # aufgeloest und ob erreicht wurde, und die Art des Fehlers.
 set -uo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
+# Die Test-Apps liegen seit 2026-12-17 im eigenen Repo cfk8s-samples,
+# standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad.
+SAMPLES_DIR="${SAMPLES_DIR:-../cfk8s-samples}"
+[ -d "$SAMPLES_DIR/db-probe" ] || { fail "Test-App fehlt: $SAMPLES_DIR/db-probe" \
+  "git clone git@github.com:cyrano-janus/cfk8s-samples.git ../cfk8s-samples oder SAMPLES_DIR setzen"; finish; }
+PROBE="$SAMPLES_DIR/db-probe"
 
 # Ein eigener Space, damit die Probe nichts beruehrt, was in CF_SPACE laeuft,
 # und ein Abbruch dort keine Reste hinterlaesst.
@@ -69,7 +75,7 @@ cf target -o "$CF_ORG" -s "$SPACE" >/dev/null || { fail "Space $SPACE nicht erre
 abraeumen
 
 # Fertig gebaut pushen (Begruendung im manifest.yml der Probe).
-( cd samples/db-probe && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/db-probe . ) \
+( cd "$PROBE" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/db-probe . ) \
   || { fail "db-probe bauen" "go build schlug fehl"; finish; }
 
 cf create-service "$ANGEBOT" "$PLAN" "$DB" --wait >/dev/null 2>&1 \
@@ -79,7 +85,7 @@ cf create-user-provided-service "$GEGEN" -p "$GEGEN_ZIEL" >/dev/null 2>&1 \
 
 # Erst binden, dann starten: die Probe misst einmal beim Start, und erst ein
 # Start holt neue ASGs ab (security-groups/README.md).
-cf push -f samples/db-probe/manifest.yml -p samples/db-probe/dist --no-route --no-start >/dev/null 2>&1 \
+cf push -f "$PROBE/manifest.yml" -p "$PROBE/dist" --no-route --no-start >/dev/null 2>&1 \
   || { fail "cf push $APP"; finish; }
 cf bind-service "$APP" "$DB" --wait >/dev/null 2>&1 || { fail "cf bind-service $DB"; finish; }
 cf bind-service "$APP" "$GEGEN" >/dev/null 2>&1 || { fail "cf bind-service $GEGEN"; finish; }
@@ -121,7 +127,7 @@ check "erlaubt: gebundene Instanz ($ANGEBOT) erreichbar" "aufgeloest=true erreic
 check "gesperrt: Kubernetes-API auf 443 bleibt zu (keine breite Freigabe)" "aufgeloest=true erreichbar=false art=timeout" \
   "status $GEGEN"
 # Bindungen mit https-uri (OpenSearch) misst die Probe zusaetzlich bis zur
-# Anmeldung (samples/db-probe/main.go, anmeldung). Erwartet: das Zertifikat
+# Anmeldung (cfk8s-samples: db-probe/main.go, anmeldung). Erwartet: das Zertifikat
 # ist dem Container unbekannt - die CA steht nicht im Binding, eine bekannte
 # Grenze des Brokers -, ohne Zugangsdaten lehnt der Dienst ab (401), mit den
 # gebundenen nimmt er an (200). Erst beides zusammen belegt die Anmeldung.
