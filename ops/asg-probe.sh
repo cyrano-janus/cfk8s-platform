@@ -32,11 +32,24 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
 # Die Test-Apps liegen seit 2026-12-17 im eigenen Repo cfk8s-samples,
-# standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad.
+# standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad
+# (ein relativer Pfad gilt ab dem Wurzelverzeichnis dieses Repos).
 SAMPLES_DIR="${SAMPLES_DIR:-../cfk8s-samples}"
 [ -d "$SAMPLES_DIR/db-probe" ] || { fail "Test-App fehlt: $SAMPLES_DIR/db-probe" \
-  "git clone git@github.com:cyrano-janus/cfk8s-samples.git ../cfk8s-samples oder SAMPLES_DIR setzen"; finish; }
+  "git clone https://github.com/cyrano-janus/cfk8s-samples.git ../cfk8s-samples oder SAMPLES_DIR setzen"; finish; }
 PROBE="$SAMPLES_DIR/db-probe"
+# Probe-Code und Skript liegen nicht mehr im selben Commit: der Lauf nennt,
+# welcher Stand der Test-Apps gemessen hat.
+# Nur ein eigener Checkout zaehlt (nicht ein Ordner in einem fremden Repo);
+# "lokale Aenderungen" schliesst neue, nicht eingecheckte Dateien ein.
+wurzel=$(git -C "$SAMPLES_DIR" rev-parse --show-toplevel 2>/dev/null) || wurzel=""
+if [ -n "$wurzel" ] && [ "$wurzel" = "$(cd "$SAMPLES_DIR" && pwd -P)" ] \
+   && stand=$(git -C "$SAMPLES_DIR" rev-parse --short HEAD 2>/dev/null); then
+  [ -z "$(git -C "$SAMPLES_DIR" status --porcelain 2>/dev/null)" ] || stand="$stand mit lokalen Aenderungen"
+else
+  stand="kein eigener git-Checkout"
+fi
+echo "Test-Apps: $SAMPLES_DIR @ $stand"
 
 # Ein eigener Space, damit die Probe nichts beruehrt, was in CF_SPACE laeuft,
 # und ein Abbruch dort keine Reste hinterlaesst.

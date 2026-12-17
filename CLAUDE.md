@@ -90,6 +90,8 @@ make register     # bei CF registrieren, Pläne freigeben
 make security-groups  # sonst erreicht keine App ihren gebundenen Dienst
 make verify       # read-only, Sekunden
 make conformance  # legt eine echte Instanz an, Minuten
+git clone https://github.com/cyrano-janus/cfk8s-samples.git ../cfk8s-samples
+                  # Test-Apps fuer asg-probe und live-probes (SAMPLES_DIR)
 make asg-probe    # traegt die ASG im Netz? Minuten (FINDINGS #38)
 ```
 

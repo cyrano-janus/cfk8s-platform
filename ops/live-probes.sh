@@ -45,11 +45,24 @@ cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
 SPACE="${LIVE_PROBES_SPACE:-live-probes}"
 AUSWAHL="${LIVE_PROBES:-postgresql pgvector rabbitmq opensearch}"
 # Die Test-Apps liegen seit 2026-12-17 im eigenen Repo cfk8s-samples,
-# standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad.
+# standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad
+# (ein relativer Pfad gilt ab dem Wurzelverzeichnis dieses Repos).
 SAMPLES_DIR="${SAMPLES_DIR:-../cfk8s-samples}"
 [ -d "$SAMPLES_DIR/service-live-probes" ] || { fail "Test-App fehlt: $SAMPLES_DIR/service-live-probes" \
-  "git clone git@github.com:cyrano-janus/cfk8s-samples.git ../cfk8s-samples oder SAMPLES_DIR setzen"; finish; }
+  "git clone https://github.com/cyrano-janus/cfk8s-samples.git ../cfk8s-samples oder SAMPLES_DIR setzen"; finish; }
 SRC="$SAMPLES_DIR/service-live-probes"
+# Probe-Code und Skript liegen nicht mehr im selben Commit: der Lauf nennt,
+# welcher Stand der Test-Apps gemessen hat.
+# Nur ein eigener Checkout zaehlt (nicht ein Ordner in einem fremden Repo);
+# "lokale Aenderungen" schliesst neue, nicht eingecheckte Dateien ein.
+wurzel=$(git -C "$SAMPLES_DIR" rev-parse --show-toplevel 2>/dev/null) || wurzel=""
+if [ -n "$wurzel" ] && [ "$wurzel" = "$(cd "$SAMPLES_DIR" && pwd -P)" ] \
+   && stand=$(git -C "$SAMPLES_DIR" rev-parse --short HEAD 2>/dev/null); then
+  [ -z "$(git -C "$SAMPLES_DIR" status --porcelain 2>/dev/null)" ] || stand="$stand mit lokalen Aenderungen"
+else
+  stand="kein eigener git-Checkout"
+fi
+echo "Test-Apps: $SAMPLES_DIR @ $stand"
 NS=osb-instances
 
 aktuell_app=""; aktuell_inst=""
