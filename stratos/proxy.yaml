@@ -111,7 +111,8 @@ spec:
             items:
               - {key: ca.crt, path: platform-ca.crt}
         # optional: Der Proxy startet auch, bevor make cve-dashboard einmal
-        # gelaufen ist; /cve/ antwortet dann 404, Stratos bleibt unberuehrt.
+        # gelaufen ist; /cve/ zeigt dann nach der Anmeldung ein leeres
+        # Verzeichnis, Stratos bleibt unberuehrt.
         - name: cve-dashboard
           configMap:
             name: cve-dashboard

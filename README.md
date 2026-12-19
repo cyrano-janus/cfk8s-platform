@@ -246,11 +246,17 @@ Admin an.
 **CVE-Dashboard unter `/cve/`:** Derselbe Proxy liefert hinter derselben
 Descope-Anmeldung das Dashboard aus `cve-monitoring` als statische Datei
 (`https://<öffentlicher Name>/cve/`, mit Schrägstrich). Es liegt in der
-ConfigMap `cve-dashboard`; `make cve-dashboard CVE_DASHBOARD=<index.html>`
-schreibt sie, der tägliche Lauf von `cve-monitoring` ruft das Target auf.
-Kein zweiter Dienst, kein zweiter Name, keine zweite Descope-App; Stratos
-selbst ist davon unberührt. Die Struktur (Upstream, Mount) steht in
-`stratos/proxy.yaml` und kommt mit `make stratos-proxy`.
+ConfigMap `cve-dashboard`; `make cve-dashboard CVE_DASHBOARD=<absoluter Pfad>`
+schreibt sie (nur HTML mit der strikten CSP aus `cve-monitoring`), der
+tägliche Lauf von `cve-monitoring` ruft das Target über
+`scripts/publish-dashboard.sh` auf. Kein zweiter Dienst, kein zweiter Name,
+keine zweite Descope-App. Die Struktur (Upstream, Mount) steht in
+`stratos/proxy.yaml` und kommt mit `make stratos-proxy` – das rollt auch
+Stratos neu aus (kurze Unterbrechung, Strategie `Recreate`); das
+Cookie-Secret des Proxys bleibt, Descope-Sitzungen bleiben bestehen.
+Sichtbarkeit: Jeder Benutzer im Descope-Projekt sieht das Dashboard (Repo-
+Namen, offene CVEs) – anders als bei Stratos ohne zweite Anmeldung. Der
+Proxy setzt keine Cache-Header; am Smartphone ggf. neu laden.
 
 **Einmalig in Descope:** eine föderierte OIDC-App `stratos-proxy` (Client-Typ
 confidential) mit der Redirect-URL `https://<öffentlicher Name>/oauth2/callback`.
