@@ -243,6 +243,15 @@ kommt, entscheidet das Descope-Projekt: Selbstregistrierung ist aus, Benutzer
 werden dort angelegt. Danach meldet man sich in Stratos noch mit dem lokalen
 Admin an.
 
+**CVE-Dashboard unter `/cve/`:** Derselbe Proxy liefert hinter derselben
+Descope-Anmeldung das Dashboard aus `cve-monitoring` als statische Datei
+(`https://<öffentlicher Name>/cve/`, mit Schrägstrich). Es liegt in der
+ConfigMap `cve-dashboard`; `make cve-dashboard CVE_DASHBOARD=<index.html>`
+schreibt sie, der tägliche Lauf von `cve-monitoring` ruft das Target auf.
+Kein zweiter Dienst, kein zweiter Name, keine zweite Descope-App; Stratos
+selbst ist davon unberührt. Die Struktur (Upstream, Mount) steht in
+`stratos/proxy.yaml` und kommt mit `make stratos-proxy`.
+
 **Einmalig in Descope:** eine föderierte OIDC-App `stratos-proxy` (Client-Typ
 confidential) mit der Redirect-URL `https://<öffentlicher Name>/oauth2/callback`.
 
