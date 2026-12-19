@@ -31,4 +31,8 @@ check "Route am Gateway angenommen" "True" \
 # von CF neu erzeugt - geprueft wird die Weiterleitung, nicht das Zertifikat.
 contains "Ohne Anmeldung Weiterleitung zu Descope" "api.descope.com" \
   "curl -sk -o /dev/null -w '%{redirect_url}' https://$STRATOS_GATEWAY_HOST/"
+# Das CVE-Dashboard haengt am selben Proxy und darf ohne Anmeldung ebenso
+# nichts zeigen.
+contains "CVE-Dashboard /cve/ ohne Anmeldung zu Descope" "api.descope.com" \
+  "curl -sk -o /dev/null -w '%{redirect_url}' https://$STRATOS_GATEWAY_HOST/cve/"
 finish

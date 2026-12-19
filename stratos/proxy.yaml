@@ -67,8 +67,13 @@ spec:
             # Proxy sie und sieht jede Anfrage als vom Gateway kommend.
             - name: OAUTH2_PROXY_REVERSE_PROXY
               value: "true"
+            # Zweiter Pfad hinter derselben Descope-Anmeldung: das CVE-Dashboard
+            # aus cve-monitoring als statische Datei (ConfigMap cve-dashboard,
+            # befuellt von make cve-dashboard). oauth2-proxy ordnet Pfade nach
+            # Laenge, /cve/ geht also vor /; nur /cve/ mit Schrägstrich trifft.
+            # Kein eigener Dienst, kein eigener Name, keine zweite Descope-App.
             - name: OAUTH2_PROXY_UPSTREAMS
-              value: https://stratos.stratos.svc:443/
+              value: https://stratos.stratos.svc:443/,file:///srv/cve/#/cve/
             # Stratos bekommt seinen eigenen Namen, nicht den des Gateways.
             - name: OAUTH2_PROXY_PASS_HOST_HEADER
               value: "false"
@@ -81,6 +86,11 @@ spec:
           volumeMounts:
             - name: platform-ca
               mountPath: /platform-ca
+              readOnly: true
+            # Ohne subPath, damit eine geaenderte ConfigMap ohne Neustart
+            # ankommt (kubelet aktualisiert das Verzeichnis nach ~1 min).
+            - name: cve-dashboard
+              mountPath: /srv/cve
               readOnly: true
           readinessProbe:
             httpGet: {path: /ping, port: http}
@@ -100,6 +110,13 @@ spec:
             secretName: stratos-tls
             items:
               - {key: ca.crt, path: platform-ca.crt}
+        # optional: Der Proxy startet auch, bevor make cve-dashboard einmal
+        # gelaufen ist; /cve/ zeigt dann nach der Anmeldung ein leeres
+        # Verzeichnis, Stratos bleibt unberuehrt.
+        - name: cve-dashboard
+          configMap:
+            name: cve-dashboard
+            optional: true
 ---
 apiVersion: v1
 kind: Service
