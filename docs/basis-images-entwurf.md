@@ -17,6 +17,12 @@ eigener PR.
    CF: minimale CNB-Run-Images), distroless, Wolfi/Chainguard. Alles andere ist eine Ausnahme.
 4. **Ausnahmen werden im Repo der App begründet.**
 
+## Entscheidungen (Nutzer, 2026-12-20)
+
+E1–E8 und E10 **wie vorgeschlagen** (Tabelle „Offene Entscheidungen“). Die Regeln gelten als **Probezeit von
+180 Tagen**; Bewertung bis **2027-06-18** (Wirkung der Prüfung, Zahl und Art der Ausnahmen, Aufwand für CNB),
+danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern.
+
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 
 - **Upstream am Pin** (`CF_DIR` = `~/.local/state/cfk8s-platform/current-upstream`, `CF_KIND_COMMIT` b42a88a;
@@ -156,7 +162,7 @@ aus) träfe auch begründete Ausnahmen.
   Digest in `versions.env`, damit die Trivy-Erfassung (liest `FROM` und `*_IMAGE=`) die Basis weiter sieht.
 - **B5 Kubernetes-Prüfung** in `cve-monitoring` (R3/R4, Zuordnung Image → Repo), nach B4.
 
-## Offene Entscheidungen
+## Entscheidungen im Einzelnen (alle wie vorgeschlagen bestätigt, 2026-12-20)
 
 | Nr. | Frage | Vorschlag |
 |---|---|---|
