@@ -49,7 +49,7 @@ ausnahmen:
 | `app` | ja | muss zur geprüften App passen; ein Repo mit mehreren Apps führt je App eigene Einträge |
 | `space` | nein | `org/space`; wenn gesetzt, muss es passen |
 | `regel` | ja | eine von R1–R5; zwei Abweichungen = zwei Einträge (z. B. R2 und R4) |
-| `wert` | ja | R1: Stack (`cflinuxfs4`); R2: Lifecycle (`docker`; `buildpack` und `cnb` sind seit 2026-12-20 erlaubt); R4: Image-Repo **ohne** Tag, exakt (`cloudfoundry/diego-docker-app`; ein Tag am Wert wird ignoriert); R5: Buildpack-Referenz exakt (`quay.io/x/bp:1.2`) oder Repo ohne Tag für alle Versionen dieses Repos (`quay.io/x/bp`) – keine Präfixe wie `docker.io/` |
+| `wert` | ja | R1: Stack (`cflinuxfs4`); R2: Lifecycle (`docker`; `buildpack` und `cnb` sind seit 2026-12-20 erlaubt); R4: Image-Repo **ohne** Tag, exakt (`cloudfoundry/diego-docker-app`; ein Tag am Wert wird ignoriert); R5: Buildpack-Referenz exakt – CNB (`quay.io/x/bp:1.2`) oder klassisch die Angabe wie in der App, immer exakt einschließlich `#ref` (`https://github.com/x/bp#v1.2`; die Meldung zeigt sie entschärft und ggf. gekürzt – den vollen Wert aus `cf curl /v3/apps/<guid>` nehmen) oder Repo ohne Tag für alle Versionen dieses Repos (`quay.io/x/bp`) – keine Präfixe wie `docker.io/` |
 | `begruendung` | ja | Freitext; in Meldungen nur gekürzt (120 Zeichen) |
 | `erstellt`, `ablauf` | ja | Datum `JJJJ-MM-TT`; `erstellt` nicht in der Zukunft; `ablauf` ≤ `erstellt` + 180 Tage; abgelaufen = Verstoß |
 
