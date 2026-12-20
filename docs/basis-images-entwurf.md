@@ -198,8 +198,10 @@ Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
   - Rollback: Wert ausdrücklich auf `cflinuxfs4` setzen (Entfernen der Zeile wirkt wegen `--reuse-values`
     nicht). Apps, die in der Zwischenzeit ohne Stack-Angabe gepusht wurden, bleiben auf `cflinuxfs5`.
   - Bestehende Apps behalten ihren Stack (Stack hängt an der App). Ein bloßer Restage zieht nicht um; nötig ist
-    `stack: cflinuxfs5` im Manifest oder der Stack am App-Lifecycle (so bei `retroboard-test` am 2026-12-20). `retroboard-test` lief bis zur Regeländerung
-    mit befristeter Ausnahme (R2) – dafür kommt das Ausnahmeformat **in B1** (nur Format und Datei, die Prüfung in B2).
+    `stack: cflinuxfs5` im Manifest oder der Stack am App-Lifecycle (so bei `retroboard-test` am 2026-12-20).
+    Vorgesehen war für `retroboard-test` bis B3 eine befristete Ausnahme (R2); angelegt wurde sie nicht (kein
+    App-Repo unter den erlaubten Konten), der Basis-Check meldete VERSTOSS. Mit Umzug und Regeländerung entfällt
+    sie. Das Ausnahmeformat kam **in B1** (nur Format und Datei, die Prüfung in B2).
 - **B2 Prüfung:** `ops/basis-check.sh`, `make basis-check`, Schema-Prüfung, Tests mit Attrappen ohne Cluster;
   zuerst messen, ob `cf push` Annotationen aus dem Manifest setzt.
 - **B3 Proben/Beispiele (`cfk8s-samples`):** je App auf `cnb` + `cflinuxfs5` oder begründete Ausnahme; je
