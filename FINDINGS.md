@@ -1692,3 +1692,62 @@ nicht ihre Übersetzung. Jetzt prüft `verify/05-broker.sh` zusätzlich, dass
 Richtungen über eine echte App: Der erlaubte Weg geht auf, ein nicht
 freigegebener Port im selben Netz bleibt zu. Ohne die zweite Richtung sähe
 eine breite Egress-Freigabe genauso grün aus wie die enge Regel.
+
+## #39 — Paketo-Buildpacks auf den CF-Stacks: Go, Node.js, Python, Java ja – nginx, Ruby, PHP, .NET nein
+
+Aufgenommen am 2026-12-20, Stufe B3 der Basis-Image-Regeln (`docs/basis-images-entwurf.md`).
+
+> **Geltung:** Betrifft das Zusammenspiel von Cloud Foundry (Lifecycle `cnb`) mit den Paketo-Buildpacks auf den
+> Stacks `cflinuxfs4`/`cflinuxfs5`, gemessen auf dieser Plattform. Ob ein anderes CF dasselbe zeigt, ist nicht
+> gemessen.
+
+**Beobachtung:** `cf push --lifecycle cnb -b docker://docker.io/paketobuildpacks/<name>:<tag> -s cflinuxfs5`
+mit den `*-hello`-Apps aus `cfk8s-samples` (Space `system/basis-samples`):
+
+| App | Buildpack | `cflinuxfs5` | Push (Staging + Start) | Droplet |
+|---|---|---|---|---|
+| go-hello | go 4.25.0 | läuft | 63–88 s | 8,6 MB |
+| nodejs-hello | nodejs 11.2.0 | läuft | 72–78 s | 97 MB |
+| python-hello | python 2.73.0 | läuft | 102–217 s | 96 MB |
+| java-hello | java 25.0.0 | läuft | 91–100 s | 92 MB |
+| procfile-hello | procfile 5.15.10 | läuft nach Umstellung auf perl (s. u.) | 22 s | nicht gemessen |
+| static-hello | web-servers 5.0.0 (nginx 1.5.0) | Build bricht ab | – | – |
+| ruby-hello | ruby 3.7.1 (mri 2.0.20) | Build bricht ab | – | – |
+| php-hello | php 3.11.0 | Build bricht ab | – | – |
+| dotnet-hello | dotnet-core 6.0.0 | Build bricht ab | – | – |
+
+Die Abbrüche melden alle dieselbe Form, auf `cflinuxfs4` ebenso (nginx, Ruby, PHP gegengeprüft):
+
+```
+failed to satisfy "nginx" dependency version constraint "1.31.*": no compatible versions on "cflinuxfs5" stack. Supported versions are: []
+failed to satisfy "ruby" dependency version constraint "3.4.*": no compatible versions on "cflinuxfs5" stack. Supported versions are: []
+failed to satisfy "php" dependency version constraint "8.4.*": no compatible versions on "cflinuxfs5" stack. Supported versions are: []
+failed to satisfy "icu" dependency version constraint "*": no compatible versions on "cflinuxfs5" stack. Supported versions are: []
+```
+
+.NET kommt dabei weiter als die anderen: Mit `net8.0` gibt es kein passendes SDK (angeboten werden auf
+`cflinuxfs5` nur 10.0.405 und 11.0.101); mit `net10.0` wird das SDK installiert, dann fehlt ICU.
+
+**Ursache, nicht gesichert:** Die Meldungen sprechen dafür, dass Paketo vorkompilierte Laufzeiten (nginx, Ruby,
+PHP, ICU) nur für seine eigenen Stacks führt und für die Stack-Namen von Cloud Foundry keine Version findet; Go,
+Node.js, Python und Java liefern ihre Laufzeiten offenbar unabhängig vom Stack. Im Quelltext der Buildpacks ist
+das nicht nachgesehen.
+
+**Weitere Messpunkte:**
+
+- `cflinuxfs5` ist Ubuntu 24.04.4 und bringt `perl` und `nc` mit, aber kein `python3` (gemessen per `cf ssh`).
+  `procfile-hello` nutzte `python3 -m http.server` aus dem Paketo-Run-Image `run-jammy-full`; es nutzt jetzt
+  einen kleinen Perl-Server (`server.pl`, nur Kernmodule).
+- CF führt die Buildpack-Angabe einer CNB-App wörtlich als `docker://docker.io/paketobuildpacks/<name>:<tag>`
+  in `lifecycle.data.buildpacks`, auch mit angehängtem `@sha256:…`; der Push mit Tag und Digest läuft. Diese Form
+  erkennt `make basis-check` (R5).
+- Jedes Staging lädt das Buildpack-Image neu von Docker Hub. Ein Lauf brach nach sechs Minuten mit
+  `failed to download buildpacks … connection reset by peer` ab, der zweite lief. Docker Hub begrenzt anonyme
+  Abrufe; bei vielen Pushes ist das ein Risiko (Spiegel oder Cache nicht eingerichtet).
+- Gegenprobe Heroku (nur gemessen, nicht übernommen): `heroku/buildpack-ruby:13.0.1` baut Ruby auf `cflinuxfs5`
+  (Start scheiterte, weil ohne Procfile-Buildpack `rackup` erwartet wird); `heroku/buildpack-php:1.9.0` verlangt
+  `composer.json` und `composer.lock`. Heroku steht nicht auf der Liste erlaubter Buildpack-Quellen (R5).
+
+**Folge:** `make cnb-samples` pusht die fünf laufenden Apps (gepinnt in `versions.env`, `CNB_*_BUILDPACK`).
+static-hello, ruby-hello, php-hello und dotnet-hello bleiben vorerst ohne CNB-Weg; wie es mit ihnen weitergeht,
+ist eine offene Entscheidung im Entwurf (Abschnitt „Stand der Umsetzung“, B3).

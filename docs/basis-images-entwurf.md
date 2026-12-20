@@ -38,10 +38,25 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   Tests `tests/test_basis_check.py` ohne Cluster und Netz, Melde-Skript `ops/basis-check-meldung.sh` für einen
   wöchentlichen Hermes-Job (Einrichtung separat freizugeben). Gemessen 2026-12-20: `cf push` setzt Annotationen
   aus dem Manifest; das Image einer Docker-App steht am Droplet (`/v3/apps/:guid/droplets/current`). Erster Lauf:
-  `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Nicht gesichert: Form der
-  Buildpack-Referenzen bei CNB-Apps (wird normalisiert; in B3 messen). Eine CNB-App ohne Buildpack-Angabe ist
-  `NICHT PRÜFBAR`; `:latest` gilt nicht als gepinnt. R3 prüft `basis-check` nicht (eigene
+  `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Form der Buildpack-Referenzen
+  bei CNB-Apps: in B2 noch offen (normalisiert), seit B3 gemessen:
+  `docker://docker.io/paketobuildpacks/<name>:<tag>[@sha256:…]` (FINDINGS #39). Eine CNB-App ohne Buildpack-Angabe
+  ist `NICHT PRÜFBAR`; `:latest` gilt nicht als gepinnt. R3 prüft `basis-check` nicht (eigene
   Images auf Kubernetes, Stufe B5).
+- **B3** (PR „B3: make cnb-samples“): `make cnb-samples` (`ops/cnb-samples.sh`) pusht die `*-hello`-Apps aus
+  `cfk8s-samples` mit `--lifecycle cnb` auf den Standard-Stack in den Space `system/basis-samples` und prüft
+  Antwort, Lifecycle, Stack und Buildpack; die Apps bleiben als Referenz stehen. Buildpacks gepinnt mit Tag und
+  Digest in `versions.env` (`CNB_*_BUILDPACK`), per `-b` aus dem Skript, nicht aus dem Manifest. Gemessen
+  (FINDINGS #39): Go, Node.js, Python, Java und Procfile laufen auf `cflinuxfs5`; nginx (static-hello), Ruby, PHP
+  und .NET nicht – Paketo führt deren Laufzeiten bzw. ICU nicht für die CF-Stacks, auf `cflinuxfs4` ebenso. Die
+  Messproben `db-probe` und `service-live-probes` bleiben beim `binary_buildpack` und tragen eine begründete
+  Ausnahme (R2) in `cfk8s-samples/.cfk8s/ausnahmen.yaml`, bis 2027-06-18. Geprüft sind Datei und Zuordnung zu den
+  App-Namen; eine `AUSNAHME`-Zeile von `make basis-check` ist live nicht gemessen, weil die Proben-Apps nur während
+  `make live-probes`/`make asg-probe` bestehen. `make basis-check` meldet die fünf
+  CNB-Apps mit OK. **Offene Entscheidung (Nutzer):** static-hello, ruby-hello, php-hello, dotnet-hello –
+  (a) weitere Quellen auf die R5-Liste (Heroku baut Ruby auf `cflinuxfs5`, braucht aber Anpassungen),
+  (b) klassische Buildpacks dafür installieren und als Ausnahme führen, oder (c) die Beispiele zurückstellen.
+  Bis dahin werden sie nicht gepusht.
 
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 

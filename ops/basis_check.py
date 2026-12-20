@@ -24,8 +24,9 @@ Exit-Codes von ops/basis-check.sh bzw. diesem Skript (`make` selbst endet bei je
   3  mindestens ein VERSTOSS, ABGELAUFEN oder NICHT PRUEFBAR, oder eine Ausnahme laeuft binnen `warn_tage` ab.
   1  Pruefung selbst nicht moeglich (keine CF-Sitzung, CF-API-Fehler, Konfiguration). Vorrang vor 3.
 
-Nicht gesichert: in welcher Form CF die Buildpacks einer CNB-App fuehrt (`docker://…` oder Registry-Name);
-beides wird normalisiert, unbekannte Formen gelten als Abweichung von R5 und erscheinen im Rohwert.
+Gemessen 2026-12-20 (B3, FINDINGS #39): CF fuehrt die Buildpacks einer CNB-App als
+`docker://docker.io/paketobuildpacks/<name>:<tag>[@sha256:...]`. Andere Formen werden normalisiert;
+unbekannte gelten als Abweichung von R5 und erscheinen im Rohwert.
 """
 from __future__ import annotations
 
