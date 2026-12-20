@@ -1,8 +1,8 @@
 # Ausnahmen von den Basis-Image-Regeln – Format
 
 Gilt ab 2026-12-20 (Probezeit 180 Tage, Bewertung bis 2027-06-18). Regeln R1–R5 und Hintergrund:
-`docs/basis-images-entwurf.md`. Dieses Dokument legt nur das Format fest (Stufe B1); die automatische Prüfung
-(`make basis-check`) folgt in Stufe B2 und hält sich an genau diese Felder.
+`docs/basis-images-entwurf.md`. Dieses Dokument legt das Format fest (Stufe B1); `make basis-check` (Stufe B2,
+`ops/basis_check.py`) prüft genau diese Felder.
 
 ## Wo
 
@@ -25,7 +25,7 @@ Das Konto (`owner`) muss auf der Liste erlaubter Konten der Plattform stehen (he
 Annotation, die auf ein fremdes Konto zeigt, wird nicht gelesen und gilt als „nicht prüfbar“ – sonst könnte jede
 App die Prüfung beliebige Dateien lesen lassen.
 
-Ob `cf push` die Annotation aus dem Manifest auf dieser Plattform setzt, wird zu Beginn von B2 gemessen.
+`cf push` setzt die Annotation aus dem Manifest (gemessen 2026-12-20 mit einer Probe-App).
 
 ## Inhalt
 

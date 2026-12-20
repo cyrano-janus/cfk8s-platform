@@ -113,6 +113,10 @@ make cf-smoke     # Minuten — liest Cloud Foundry die Zusagen des Brokers so,
 make conformance  # Minuten — hält der Broker allein OSB 2.17 ein?
 ```
 
+Dazu, ebenfalls nur lesend: `make basis-check` prüft alle CF-Apps gegen die Basis-Image-Regeln
+(Standard-Stack `cflinuxfs5`, CNB vorrangig, minimale Distributionen; `docs/basis-images-entwurf.md`)
+und liest begründete Ausnahmen aus dem Repo der App (`docs/ausnahmen-format.md`).
+
 `make help` listet alles. `make status` zeigt den Ist-Zustand.
 
 ## Anhalten und wieder starten

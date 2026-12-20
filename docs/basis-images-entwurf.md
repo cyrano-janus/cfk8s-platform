@@ -33,6 +33,15 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   (2026-12-20): Repo aktiv, neuestes Release v0.74.0 (2026-11-13), gepinnt 0.53.0; eine Aussage zur Stabilität der
   0.x-Reihe steht dort nicht (nicht gesichert). Anheben gehört zu E8.
 
+- **B2** (PR „B2: make basis-check“): `ops/basis_check.py` mit Wrapper `ops/basis-check.sh`, Target
+  `make basis-check`, Listen in `cf/basis-regeln.json` (Konten, erlaubte Präfixe für R4/R5, 180/14 Tage),
+  Tests `tests/test_basis_check.py` ohne Cluster und Netz, Melde-Skript `ops/basis-check-meldung.sh` für einen
+  wöchentlichen Hermes-Job (Einrichtung separat freizugeben). Gemessen 2026-12-20: `cf push` setzt Annotationen
+  aus dem Manifest; das Image einer Docker-App steht am Droplet (`/v3/apps/:guid/droplets/current`). Erster Lauf:
+  `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Nicht gesichert: Form der
+  Buildpack-Referenzen bei CNB-Apps (wird normalisiert; in B3 messen). R3 prüft `basis-check` nicht (eigene
+  Images auf Kubernetes, Stufe B5).
+
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 
 - **Upstream am Pin** (`CF_DIR` = `~/.local/state/cfk8s-platform/current-upstream`, `CF_KIND_COMMIT` b42a88a;
