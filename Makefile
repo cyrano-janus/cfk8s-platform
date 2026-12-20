@@ -203,24 +203,30 @@ cf-buildpacks: cf-tools
 buildpack-check:
 	@bash ops/buildpack-check.sh
 
-## cf-staging-disk: Staging-Platte auf 8 GB (cf/capi-overrides.yaml), noetig fuer CNB
-cf-staging-disk: cf-tools
+## cf-overrides: capi-Werte aus cf/capi-overrides.yaml (Standard-Stack, Staging-Platte 8 GB)
+cf-overrides: cf-tools
 	@# Der Upstream-Helmfile setzt die Werte des capi-Charts, kennt aber keine
 	@# Ueberschreibung der CC-Konfiguration. Deshalb hier ein helm upgrade mit
 	@# --reuse-values auf dieselbe Chart-Version: nur das kommt dazu, was in
 	@# cf/capi-overrides.yaml steht. Die CC-Deployments tragen eine
 	@# checksum/config-Annotation und starten dadurch von selbst neu.
-	@# Begruendung des Werts: in cf/capi-overrides.yaml.
+	@# Begruendung der Werte: in cf/capi-overrides.yaml.
 	@cd "$(CF_LINK)" && \
 	 ver=$$(yq e '.charts.capi.version' versions.yaml) && \
-	 echo ">> capi $$ver: cloudController.configOverrides" && \
+	 echo ">> capi $$ver: Werte aus cf/capi-overrides.yaml" && \
 	 helm --kube-context $(CTX) -n $(CF_SYSTEM_NAMESPACE) upgrade capi \
 	   oci://ghcr.io/cloudfoundry/helm/capi --version $$ver --reuse-values \
 	   -f "$(CURDIR)/cf/capi-overrides.yaml" >/dev/null
 	@$(KUBECTL) -n $(CF_SYSTEM_NAMESPACE) rollout status deploy/cloud-controller --timeout=5m
-	@# Gegenprobe an der Konfiguration, nicht an der Antwort von helm.
-	@$(KUBECTL) -n $(CF_SYSTEM_NAMESPACE) get secret cloud-controller-config \
-	   -o jsonpath='{.data.config\.yaml}' | base64 -d | grep minimum_staging_disk_mb | sed 's/^ */   /'
+	@# Gegenprobe an der Konfiguration, nicht an der Antwort von helm:
+	@# stacks.yaml (Standard-Stack), config.yaml (Docker-Staging-Stack, Platte).
+	@cfg=$$($(KUBECTL) -n $(CF_SYSTEM_NAMESPACE) get secret cloud-controller-config -o json) && \
+	 printf '%s' "$$cfg" | jq -r '.data["stacks.yaml"]' | base64 -d | grep '^default:' | sed 's/^/   stacks.yaml /' && \
+	 printf '%s' "$$cfg" | jq -r '.data["config.yaml"]' | base64 -d \
+	   | grep -E 'docker_staging_stack|minimum_staging_disk_mb' | sed 's/^ */   /'
+
+## cf-staging-disk: alter Name von cf-overrides
+cf-staging-disk: cf-overrides
 
 # ---------------------------------------------------------------- Unterbau
 
@@ -609,6 +615,6 @@ down:
 	 read -r answer && [ "$$answer" = '$(KIND_CLUSTER_NAME)' ] && \
 	 KIND_EXPERIMENTAL_PROVIDER=docker kind delete cluster --name '$(KIND_CLUSTER_NAME)' --kubeconfig "$(CF_STATE_DIR)/kubeconfig"
 
-.PHONY: live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-buildpacks buildpack-check cf-staging-disk deps pki services broker broker-image broker-crds \
+.PHONY: live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-buildpacks buildpack-check cf-overrides cf-staging-disk deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
         register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke asg-probe conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down stratos stratos-ui stratos-cf stratos-k8s stratos-proxy cve-dashboard host-proxy stratos-down down

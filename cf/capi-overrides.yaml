@@ -1,10 +1,19 @@
 # Werte fuer das capi-Chart, die der Upstream-Helmfile nicht setzt.
-# Eingespielt ueber `make cf-staging-disk` (helm upgrade --reuse-values).
+# Eingespielt ueber `make cf-overrides` (helm upgrade --reuse-values); `make
+# cf-up` ruft das Target am Ende selbst auf.
 #
-# ACHTUNG: `make cf-up` laesst den Upstream-Helmfile laufen, und der kennt diese
-# Datei nicht - nach einem Neuaufbau ist der Wert wieder auf dem Chart-Default
-# und das Target muss erneut laufen.
+# ACHTUNG --reuse-values: eine hier GELOESCHTE Zeile stellt den alten Wert
+# nicht wieder her. Rueckbau immer durch ausdrueckliches Setzen des alten Werts.
 cloudController:
+  # Standard-Stack cflinuxfs5 (Ubuntu 24.04), Entscheidung 2026-12-20,
+  # docs/basis-images-entwurf.md (R1, E1). Chart-Werte, NICHT configOverrides:
+  # default_stack landet im Chart in einer eigenen Datei stacks.yaml, die
+  # configOverrides nicht erreicht. Fuer den Neuaufbau steht derselbe Wert in
+  # cf/upstream-values.yaml; `make verify` vergleicht beide.
+  # Bestehende Apps behalten ihren Stack; neu gepushte ohne Stack-Angabe
+  # bekommen cflinuxfs5. Rueckbau: beide Werte auf cflinuxfs4 setzen.
+  default_stack: cflinuxfs5
+  docker_staging_stack: cflinuxfs5
   # Wird mit mergeOverwrite in files/cloud_controller_ng.yaml des Charts
   # gemischt (templates/cloud-controller-config.yaml).
   configOverrides:

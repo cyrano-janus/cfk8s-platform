@@ -1568,6 +1568,8 @@ kam mit 4 GB aus.
 **Behebung:** `cf/capi-overrides.yaml` setzt
 `cloudController.configOverrides.staging.minimum_staging_disk_mb: 8192`,
 eingespielt über `make cf-staging-disk` (helm upgrade mit `--reuse-values`).
+(Seit 2026-12-20 heißt das Target `make cf-overrides`, `make cf-up` ruft es selbst auf; nach dem
+Neuaufbau vom 2026-12-01 fehlte der Wert, bis B1 der Basis-Image-Regeln ihn wieder setzte.)
 Gegenprobe im Secret `cloud-controller-config`: der Wert steht, der
 Cloud Controller ist neu ausgerollt. `make cf-up` kennt die Datei nicht —
 nach einem Neuaufbau muss das Target erneut laufen.

@@ -38,6 +38,10 @@ CF_STATE_DIR=$(realpath -m -- "$CF_STATE_DIR")
 export KUBECONFIG="$CF_STATE_DIR/kubeconfig" CF_HOME="$CF_STATE_DIR"
 export HELM_PLUGINS="$repo/cf/helm-plugins" CLUSTER_DOMAIN=127-0-0-1.nip.io
 export LOCAL_DEPLOYMENT=true DISABLE_CACHE=true INSTALL_OPTIONAL_COMPONENTS=false
+# Eigene Helmfile-Werte (Standard-Stack cflinuxfs5), absolut: das Skript wechselt
+# vor helmfile nach $CF_LINK. Der Upstream mischt die Datei zuletzt und tief.
+export ADDITIONAL_VALUES_FILES="$repo/cf/upstream-values.yaml"
+[[ -f "$ADDITIONAL_VALUES_FILES" ]] || die 'cf/upstream-values.yaml fehlt'
 ctx="kind-$KIND_CLUSTER_NAME"
 k=(kubectl --context "$ctx")
 hf=(helmfile --kubeconfig "$KUBECONFIG" --kube-context "$ctx")
@@ -96,4 +100,7 @@ make --no-print-directory -C "$repo" CF_DIR="$CF_DIR" cf-login
 make --no-print-directory bootstrap
 make --no-print-directory -C "$repo" CF_DIR="$CF_DIR" cf-login
 cf curl /v3/buildpacks | jq -e 'any(.resources[]; .name=="go_buildpack") and any(.resources[]; .name=="binary_buildpack")' >/dev/null
+# capi-Werte, die der Upstream nicht kennt: Staging-Platte 8 GB fuer CNB
+# (FINDINGS #36) und Docker-Staging-Stack; frueher nach jedem Neuaufbau vergessen.
+make --no-print-directory -C "$repo" CF_DIR="$CF_DIR" cf-overrides
 printf 'CF läuft auf Loopback. KUBECONFIG=%s und CF_HOME=%s für Folgekommandos verwenden.\n' "$KUBECONFIG" "$CF_HOME"

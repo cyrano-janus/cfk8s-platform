@@ -54,4 +54,16 @@ print(" ".join(r["name"] for r in d.get("resources",[])))' 2>/dev/null)
 for b in go_buildpack binary_buildpack; do
   contains "Buildpack vorhanden: $b" "$b" "printf '%s' \"\$buildpacks\""
 done
+# Basis-Images (docs/basis-images-entwurf.md, R1/E1): Standard-Stack und
+# Staging-Platte kommen aus cf/capi-overrides.yaml (laufender Cluster) und
+# cf/upstream-values.yaml (Neuaufbau). Beide Dateien muessen denselben Stack
+# nennen, und der Cluster muss ihn haben - sonst ist ein `make cf-overrides`
+# ausgeblieben oder eine Datei vergessen worden.
+soll_stack=$(sed -n 's/^ *default_stack: *//p' cf/capi-overrides.yaml | head -n1)
+check "Standard-Stack gleich in capi-overrides und upstream-values" "$soll_stack" \
+  "sed -n 's/^ *default: *//p' cf/upstream-values.yaml | head -n1"
+check "Standard-Stack im Cluster: $soll_stack" "$soll_stack" \
+  "cf curl /v3/stacks 2>/dev/null | python3 -c 'import json,sys; print(\" \".join(s[\"name\"] for s in json.load(sys.stdin)[\"resources\"] if s.get(\"default\")))'"
+check "Staging-Platte 8192 MB (CNB, FINDINGS #36)" "8192" \
+  "\$K -n $CF_SYSTEM_NAMESPACE get secret cloud-controller-config -o jsonpath='{.data.config\\.yaml}' | base64 -d | sed -n 's/^ *minimum_staging_disk_mb: *//p'"
 finish
