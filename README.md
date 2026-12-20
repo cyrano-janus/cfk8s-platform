@@ -114,7 +114,8 @@ make conformance  # Minuten — hält der Broker allein OSB 2.17 ein?
 ```
 
 Dazu, ebenfalls nur lesend: `make basis-check` prüft alle CF-Apps gegen die Basis-Image-Regeln
-(Standard-Stack `cflinuxfs5`, CNB vorrangig, minimale Distributionen; `docs/basis-images-entwurf.md`)
+(Standard-Stack `cflinuxfs5`; klassische Buildpacks und CNB erlaubt, Docker nur als begründete Ausnahme;
+minimale Distributionen; `docs/basis-images-entwurf.md`)
 und liest begründete Ausnahmen aus dem Repo der App (`docs/ausnahmen-format.md`). `make cnb-samples`
 (Minuten) pusht die Beispiel-Apps aus `cfk8s-samples` mit Cloud Native Buildpacks auf den Standard-Stack
 und prüft sie; welche Sprachen dort laufen, steht in `FINDINGS.md` #39.

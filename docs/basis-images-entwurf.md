@@ -11,7 +11,7 @@ eigener PR.
 
 1. **CF auf den neuesten Stack:** `cflinuxfs5` (Ubuntu 24.04) wird Standard; `cflinuxfs4` (Ubuntu 22.04) bleibt
    installiert, aber nur für begründete Ausnahmen.
-2. **CNB vorrangig – in CF und auf Kubernetes:** CF-Apps per `cf push --lifecycle cnb`; eigene Images, die direkt
+2. **CNB vorrangig – in CF und auf Kubernetes** (für CF geändert, siehe 5): CF-Apps per `cf push --lifecycle cnb`; eigene Images, die direkt
    auf Kubernetes laufen, per Cloud Native Buildpacks statt Dockerfile.
 3. **Nur minimale Distributionen ohne Begründung:** Ubuntu 24.04 in minimaler Form (CF: `cflinuxfs5`; außerhalb
    CF: minimale CNB-Run-Images), distroless, Wolfi/Chainguard. Alles andere ist eine Ausnahme.
@@ -32,7 +32,9 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
 - **Regeländerung R2** (PR „R2: klassische Buildpacks erlaubt“, Vorgabe 5): `make basis-check` meldet bei
   `buildpack` keine Abweichung mehr, nur noch bei `docker` (und unbekannten Lifecycles). R1, R4, R5 unverändert.
   Damit entfallen die R2-Ausnahmen der Messproben (`cfk8s-samples`). `retroboard-test` ist am 2026-12-20 auf
-  `cflinuxfs5` umgezogen (Restage aus dem vorhandenen Paket, weiter `nodejs_buildpack`) und damit regelkonform.
+  `cflinuxfs5` umgezogen: Stack am App-Lifecycle per CF-API auf `cflinuxfs5` gesetzt, dann `cf restage --strategy
+  rolling` aus dem vorhandenen Paket (weiter `nodejs_buildpack`); das Manifest im Projekt nennt jetzt ebenfalls
+  `stack: cflinuxfs5`. Damit regelkonform.
   Die folgenden Abschnitte zu B1–B3 beschreiben den Stand ihrer Zeit; wo sie R2-Abweichungen für `buildpack`
   nennen, gilt das nicht mehr.
 
@@ -195,8 +197,8 @@ Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
     beim Ausrollen messen.
   - Rollback: Wert ausdrücklich auf `cflinuxfs4` setzen (Entfernen der Zeile wirkt wegen `--reuse-values`
     nicht). Apps, die in der Zwischenzeit ohne Stack-Angabe gepusht wurden, bleiben auf `cflinuxfs5`.
-  - Bestehende Apps behalten ihren Stack (Stack hängt an der App). `retroboard-test` zieht nicht durch Restage
-    um, sondern durch `stack: cflinuxfs5` in ihrem Manifest (Repo der App). Bis B3 läuft sie mit befristeter
+  - Bestehende Apps behalten ihren Stack (Stack hängt an der App). Ein bloßer Restage zieht nicht um; nötig ist
+    `stack: cflinuxfs5` im Manifest oder der Stack am App-Lifecycle (so bei `retroboard-test` am 2026-12-20). Bis B3 läuft sie mit befristeter
     Ausnahme (R2) – dafür kommt das Ausnahmeformat **in B1** (nur Format und Datei, die Prüfung in B2).
 - **B2 Prüfung:** `ops/basis-check.sh`, `make basis-check`, Schema-Prüfung, Tests mit Attrappen ohne Cluster;
   zuerst messen, ob `cf push` Annotationen aus dem Manifest setzt.
@@ -229,9 +231,10 @@ Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
 
 - `cflinuxfs5` trägt eine 0.x-Version (0.53.0); ob der Upstream ihn als stabil führt, ist nicht gesichert – vor B1
   in den Release-Notes prüfen.
-- CNB-Staging braucht deutlich mehr Platte und Zeit (FINDINGS #36); große Apps können eine begründete Ausnahme
-  sein.
-- Nicht jede Sprache hat ein CNB-Gegenstück zu jedem klassischen Buildpack (z. B. `binary_buildpack` für
-  `db-probe`); je Fall in B3.
+- CNB-Staging braucht deutlich mehr Platte und Zeit (FINDINGS #36); seit Vorgabe 5 können solche Apps ohne
+  Ausnahme beim klassischen Buildpack bleiben.
+- **Offen (Nutzer): Herkunft klassischer Buildpacks.** R5 gilt nur für CNB. Eine klassische App kann per
+  `-b <git-URL>` einen fremden Buildpack nutzen, ohne dass `make basis-check` das meldet. Die Angabe steht in
+  `lifecycle.data.buildpacks`, eine Prüfung (z. B. nur auf der Plattform installierte Buildpacks) wäre machbar.
 - Die Prüfung meldet, verhindert aber nichts; zwischen zwei Läufen (wöchentlich) kann eine Abweichung unbemerkt
   laufen. Ausnahmen sind selbst erklärt (siehe oben).

@@ -143,12 +143,16 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((statuses(lines), rc), (["OK", "OK"], 0))
 
     def test_docker_and_unknown_lifecycle_deviate(self):
-        lines, rc = run([app("img", typ="docker", guid="d1"), app("neu", typ="kpack")],
+        ohne = app("ohne-lc")
+        del ohne["lifecycle"]
+        lines, rc = run([app("img", typ="docker", guid="d1"), app("neu", typ="kpack"), ohne],
                         droplets={"d1": "gcr.io/distroless/static-debian12:nonroot"})
         got = {t.split(" ")[0]: (s, t) for s, t in lines}
         self.assertEqual(rc, 3)
         self.assertIn("R2 docker", got["team/dev/img"][1])
         self.assertIn("R2 kpack", got["team/dev/neu"][1])
+        self.assertEqual(got["team/dev/ohne-lc"][0], "VERSTOSS")
+        self.assertIn("R2 ?", got["team/dev/ohne-lc"][1])
 
     def test_valid_exception(self):
         lines, rc = run(LEGACY, yfile(doc(entry())))
@@ -261,9 +265,12 @@ class CheckTest(unittest.TestCase):
                            ("docker.io/", "VERSTOSS"),
                            ("d", "VERSTOSS")]:
             gh = yfile(doc(entry(app="alt", regel="R2", wert="docker"), entry(app="alt", regel="R4", wert=wert)))
-            lines, _ = run(a, gh, droplets=drops)
+            lines, rc = run(a, gh, droplets=drops)
             r4 = [s for s, t in lines if " R4 " in t]
             self.assertEqual(r4, [want], wert)
+            if want == "AUSNAHME":   # zwei Abweichungen, zwei Ausnahmen: beide Zeilen AUSNAHME, rc 0
+                self.assertEqual(statuses(lines), ["AUSNAHME", "AUSNAHME"], wert)
+                self.assertEqual(rc, 0, wert)
 
     def test_r5_sources_pin_and_exceptions(self):
         bps = ["paketobuildpacks/nodejs", "docker://quay.io/fremd/bp:1", "nodejs_buildpack", PAKETO_GO,
@@ -404,18 +411,18 @@ class MeldungTest(unittest.TestCase):
         self.assertEqual(self.melde("OK team/dev/a", 0), "")
 
     def test_findings_filtered_and_limited(self):
-        rows = ["VERSTOSS team/dev/v%02d R2 buildpack - keine Annotation" % i for i in range(17)]
-        rows += ["AUSNAHME team/dev/a R2 buildpack bis 2027-06-18 - Grund",
-                 "AUSNAHME team/dev/b R2 buildpack bis 2027-01-01 (laeuft bald ab) - Grund", "OK team/dev/c"]
+        rows = ["VERSTOSS team/dev/v%02d R1 cflinuxfs4 - keine Annotation" % i for i in range(17)]
+        rows += ["AUSNAHME team/dev/a R1 cflinuxfs4 bis 2027-06-18 - Grund",
+                 "AUSNAHME team/dev/b R1 cflinuxfs4 bis 2027-01-01 (laeuft bald ab) - Grund", "OK team/dev/c"]
         out = self.melde("\n".join(rows), 3)
         self.assertIn("Handlungsbedarf", out)
         self.assertEqual(out.count("\n- VERSTOSS"), 15)
         self.assertIn("… und 3 weitere", out)
-        self.assertNotIn("team/dev/a R2", out)
+        self.assertNotIn("team/dev/a R1", out)
         self.assertNotIn("OK team", out)
 
     def test_soon_expiring_is_shown(self):
-        out = self.melde("AUSNAHME team/dev/b R2 buildpack bis 2027-01-01 (laeuft bald ab) - Grund", 3)
+        out = self.melde("AUSNAHME team/dev/b R1 cflinuxfs4 bis 2027-01-01 (laeuft bald ab) - Grund", 3)
         self.assertIn("- AUSNAHME team/dev/b", out)
         self.assertNotIn("weitere", out)
 

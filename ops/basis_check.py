@@ -9,6 +9,7 @@ Geprueft werden alle Apps aller Orgs (auch `system`, auch gestoppte, E10):
   R4  Image einer Docker-App (Droplet)   erlaubt: Praefixe aus cf/basis-regeln.json
   R5  Quelle der CNB-Buildpacks          erlaubt: Praefixe aus cf/basis-regeln.json, gepinnt
                                          (Tag ausser `latest`, oder Digest); keine Angabe = NICHT PRUEFBAR
+  Nicht geprueft: Herkunft klassischer Buildpacks (`-b <git-URL>`), offen im Entwurf (Risiken und Grenzen).
 
 Abweichungen sind erlaubt, wenn das Repo aus der Annotation `cfk8s.io/ausnahmen-repo` (nur owner/repo,
 Konto auf der Liste, oeffentlich) unter `.cfk8s/ausnahmen.yaml` eine passende, nicht abgelaufene Ausnahme
