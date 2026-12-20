@@ -199,7 +199,7 @@ cf-buildpacks: cf-tools
 	   for stack in cflinuxfs4 cflinuxfs5; do \
 	     zip=$$name-buildpack-$$stack-v$$tag.zip; \
 	     test -f "$$zip" || { echo "fehlt: $$zip" >&2; exit 1; }; \
-	     if printf '%s\n' "$$vorhanden" | grep -qx "$$cfname@$$stack"; then \
+	     if grep -qx "$$cfname@$$stack" <<<"$$vorhanden"; then \
 	       cf update-buildpack $$cfname -p "$$zip" -s $$stack >/dev/null || exit 1; \
 	     else \
 	       cf create-buildpack $$cfname "$$zip" 100 >/dev/null || exit 1; \
