@@ -294,6 +294,23 @@ class CheckTest(unittest.TestCase):
         self.assertIn("NICHT PRUEFBAR", statuses(lines))
 
 
+class LongValuesTest(unittest.TestCase):
+    def test_soon_marker_survives_long_values(self):
+        bp = "quay.io/" + "x" * 300 + "/bp:1"
+        a = [app("y" * 200, buildpacks=[bp], repo="cyrano-janus/app")]
+        gh = yfile(doc(entry(app="y" * 200, regel="R5", wert=bp, ablauf="2027-01-01")))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = bc.main(cf=FakeCF(a), gh=gh, today=TODAY)
+        self.assertEqual(rc, 3)
+        self.assertIn("(laeuft bald ab)", out.getvalue())
+        self.assertTrue(out.getvalue().startswith("AUSNAHME "))
+
+    def test_non_text_buildpack(self):
+        lines, _ = run([app("x", buildpacks=["", None])])
+        self.assertEqual([t.split(" ")[1:3] for _, t in lines], [["R5", "?"], ["R5", "?"]])
+
+
 class MainTest(unittest.TestCase):
     def call(self, cf, gh=no_gh):
         out, err = io.StringIO(), io.StringIO()
@@ -391,6 +408,11 @@ class MeldungTest(unittest.TestCase):
         out = self.melde("AUSNAHME team/dev/b R2 buildpack bis 2027-01-01 (laeuft bald ab) - Grund", 3)
         self.assertIn("- AUSNAHME team/dev/b", out)
         self.assertNotIn("weitere", out)
+
+    def test_three_without_lines(self):
+        out = self.melde("OK team/dev/a", 3)
+        self.assertIn("keine einzelne Zeile erkannt", out)
+        self.assertNotIn("\n- \n", out)
 
     def test_errors(self):
         self.assertIn("Pruefung nicht moeglich", self.melde("basis-check: keine CF-Sitzung", 1))

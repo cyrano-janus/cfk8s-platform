@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,7 +47,8 @@ FILE = ".cfk8s/ausnahmen.yaml"
 MAX_BYTES = 64 * 1024
 MAX_DEPTH = 32          # Klammertiefe in der Ausnahmedatei (Schutz gegen langsames Parsen)
 MAX_PAGES = 1000
-LINE_MAX = 300
+LINE_MAX = 420         # Zeile gesamt; Fremdwerte zusaetzlich einzeln auf FIELD_MAX
+FIELD_MAX = 120
 REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 CF_NOT_FOUND = 10010
@@ -87,7 +89,7 @@ def load_rules(root: Path = ROOT) -> dict:
 
 # ------------------------------------------------------------------ Ausgabe
 
-_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]")  # auch Bidi/Zero-Width
 
 
 def safe(s, n: int = LINE_MAX) -> str:
@@ -333,7 +335,10 @@ def deviations(app: dict, image, rules: dict) -> tuple[list[tuple[str, str]], li
         if not bps:
             unknown.append("R5: keine Buildpacks angegeben, Herkunft unbekannt")
         for bp in bps:
-            raw = str(bp).strip()
+            raw = bp.strip() if isinstance(bp, str) else ""
+            if not raw:
+                dev.append(("R5", "?"))
+                continue
             ref = normalize(raw)
             if not allowed(ref, rules["r5_praefixe"]) or not pinned(ref):
                 dev.append(("R5", ref if "/" in raw else raw))
@@ -385,7 +390,9 @@ def load_repo_exceptions(gh, repo, rules: dict, today: dt.date):
         if len(raw) > MAX_BYTES:
             return None, f"{FILE} groesser als 64 KB"
         return parse_exceptions(raw.decode("utf-8"), rules["max_tage"], today), None
-    except (ValueError, UnicodeDecodeError, RecursionError, TypeError) as e:
+    except RecursionError:
+        return None, f"{FILE} ungueltig: zu tief verschachtelt"
+    except (ValueError, UnicodeDecodeError, TypeError) as e:
         return None, f"{FILE} ungueltig: {str(e)[:100]}"
 
 
@@ -398,7 +405,7 @@ def check(cf, gh, rules: dict, today: dt.date) -> tuple[list[tuple[str, str]], i
         name = str(app.get("name", "?"))
         sg = _guid(app, "relationships", "space", "data", "guid")
         loc = where.get(sg)
-        label = f"{loc or '?/?'}/{name}"
+        label = safe(f"{loc or '?/?'}/{name}", FIELD_MAX)
         typ = _guid(app, "lifecycle", "type")
         guid = app.get("guid") if isinstance(app.get("guid"), str) else None
         image = droplet_image(cf, guid) if typ == "docker" and guid else None
@@ -418,16 +425,18 @@ def check(cf, gh, rules: dict, today: dt.date) -> tuple[list[tuple[str, str]], i
             if key not in cache:
                 cache[key] = load_repo_exceptions(gh, repo, rules, today)
             entries, why = cache[key]
-        for regel, wert in dev:
+        why = safe(why, FIELD_MAX) if why else why
+        for regel, wert_roh in dev:
+            wert = safe(wert_roh, FIELD_MAX)
             if entries is None:
                 status = "VERSTOSS" if repo is None else "NICHT PRUEFBAR"
                 lines.append((status, f"{label} {regel} {wert} - {why}"))
                 alarm = True
                 continue
-            hits = [e for e in entries if _matches(e, name, loc, regel, wert)]
+            hits = [e for e in entries if _matches(e, name, loc, regel, wert_roh)]
             hit = max(hits, key=lambda e: e["ablauf"]) if hits else None
             if hit is None:
-                lines.append(("VERSTOSS", f"{label} {regel} {wert} - keine passende Ausnahme in {repo}"))
+                lines.append(("VERSTOSS", f"{label} {regel} {wert} - keine passende Ausnahme in {safe(repo, FIELD_MAX)}"))
                 alarm = True
             elif hit["ablauf"] < today:
                 lines.append(("ABGELAUFEN", f"{label} {regel} {wert} - seit {hit['ablauf'].isoformat()}"))
@@ -449,6 +458,8 @@ def main(argv=None, cf=cf_curl, gh=gh_api, today=None) -> int:
         print(f"basis-check: {safe(e)}", file=sys.stderr)
         return 1
     except Exception as e:  # noqa: BLE001 - lieber eine lesbare Zeile als ein Traceback in Slack
+        if os.environ.get("BASIS_CHECK_DEBUG"):
+            raise
         print(f"basis-check: unerwarteter Fehler ({type(e).__name__})", file=sys.stderr)
         return 1
     for status, text in sorted(lines, key=lambda x: (RANK[x[0]], x[1])):

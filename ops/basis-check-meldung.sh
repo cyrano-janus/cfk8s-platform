@@ -12,6 +12,7 @@
 #     --script basis-check.sh --no-agent --deliver slack --timezone Europe/Berlin
 #
 # BASIS_CHECK (nur fuer Tests): anderes Pruefskript als ops/basis-check.sh.
+# BASIS_CHECK_DEBUG=1 bei make basis-check: Traceback statt einer Zeile bei unerwarteten Fehlern.
 set -uo pipefail
 home="${HOME:-}"
 export CF_HOME="${CF_HOME:-$home/.local/state/cfk8s-platform}"
@@ -32,7 +33,8 @@ case "$rc" in
   3) befunde=$(printf '%s\n' "$out" | awk '$1=="OK"{next} $1=="AUSNAHME" && !/laeuft bald ab/{next} NF{print}')
      n=$(printf '%s\n' "$befunde" | grep -c .)
      echo "Basis-Image-Check cfk8s-platform: Handlungsbedarf (Regeln: docs/basis-images-entwurf.md)"
-     printf '%s\n' "$befunde" | head -n 15 | sed 's/^/- /'
+     if [ "$n" -eq 0 ]; then echo "- (keine einzelne Zeile erkannt - bitte make basis-check ausfuehren)"
+     else printf '%s\n' "$befunde" | head -n 15 | sed 's/^/- /'; fi
      if [ "$n" -gt 15 ]; then echo "- … und $((n - 15)) weitere (make basis-check)"; fi
      echo "Ausnahme begruenden: .cfk8s/ausnahmen.yaml im Repo der App (docs/ausnahmen-format.md)." ;;
   *) echo "Basis-Image-Check cfk8s-platform: Pruefung nicht moeglich"
