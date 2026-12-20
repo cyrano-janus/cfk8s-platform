@@ -29,7 +29,9 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   `ADDITIONAL_VALUES_FILES` in `ops/cf-up.sh`; tiefes Mischen mit `helmfile build --embed-values` geprüft),
   Chart-Werte in `cf/capi-overrides.yaml`, Target `make cf-overrides` (alter Name `cf-staging-disk` bleibt als
   Alias; `cf-up` ruft es am Ende auf), Checks in `verify/01-cf.sh`, Ausnahmeformat `docs/ausnahmen-format.md`.
-  Ausrollen und Umzug von `retroboard-test` nach Merge, je mit Freigabe.
+  Ausrollen und Umzug von `retroboard-test` nach Merge, je mit Freigabe. Release-Stand `cloudfoundry/cflinuxfs5`
+  (2026-12-20): Repo aktiv, neuestes Release v0.74.0 (2026-11-13), gepinnt 0.53.0; eine Aussage zur Stabilität der
+  0.x-Reihe steht dort nicht (nicht gesichert). Anheben gehört zu E8.
 
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 

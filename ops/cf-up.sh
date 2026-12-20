@@ -100,7 +100,8 @@ make --no-print-directory -C "$repo" CF_DIR="$CF_DIR" cf-login
 make --no-print-directory bootstrap
 make --no-print-directory -C "$repo" CF_DIR="$CF_DIR" cf-login
 cf curl /v3/buildpacks | jq -e 'any(.resources[]; .name=="go_buildpack") and any(.resources[]; .name=="binary_buildpack")' >/dev/null
-# capi-Werte, die der Upstream nicht kennt: Staging-Platte 8 GB fuer CNB
-# (FINDINGS #36) und Docker-Staging-Stack; frueher nach jedem Neuaufbau vergessen.
+# capi-Werte aus cf/capi-overrides.yaml: Staging-Platte 8 GB fuer CNB (FINDINGS #36,
+# kennt der Upstream nicht; frueher nach jedem Neuaufbau vergessen) und - doppelt zur
+# Werte-Datei oben - Standard- und Docker-Staging-Stack, mit Gegenprobe.
 make --no-print-directory -C "$repo" CF_DIR="$CF_DIR" cf-overrides
 printf 'CF läuft auf Loopback. KUBECONFIG=%s und CF_HOME=%s für Folgekommandos verwenden.\n' "$KUBECONFIG" "$CF_HOME"

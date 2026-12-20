@@ -20,3 +20,6 @@ apps/kubeconfig-*.yaml
 # Die Anmeldeskripte der Mandanten. Sie tragen kein Geheimnis, aber sie
 # entstehen je Mandant - was erzeugt wird, gehoert nicht ins Repo.
 apps/bao-login-*.sh
+
+# Python-Bytecode
+__pycache__/

@@ -60,10 +60,21 @@ done
 # nennen, und der Cluster muss ihn haben - sonst ist ein `make cf-overrides`
 # ausgeblieben oder eine Datei vergessen worden.
 soll_stack=$(sed -n 's/^ *default_stack: *//p' cf/capi-overrides.yaml | head -n1)
+soll_docker=$(sed -n 's/^ *docker_staging_stack: *//p' cf/capi-overrides.yaml | head -n1)
+if [ -z "$soll_stack" ] || [ -z "$soll_docker" ]; then
+  fail "Soll-Stack in cf/capi-overrides.yaml lesbar" "default_stack/docker_staging_stack nicht gefunden"
+fi
 check "Standard-Stack gleich in capi-overrides und upstream-values" "$soll_stack" \
   "sed -n 's/^ *default: *//p' cf/upstream-values.yaml | head -n1"
 check "Standard-Stack im Cluster: $soll_stack" "$soll_stack" \
-  "cf curl /v3/stacks 2>/dev/null | python3 -c 'import json,sys; print(\" \".join(s[\"name\"] for s in json.load(sys.stdin)[\"resources\"] if s.get(\"default\")))'"
+  "cf curl /v3/stacks 2>/dev/null | python3 -c '
+import json,sys
+try: d=json.load(sys.stdin)
+except Exception: print(\"keine Antwort der CF-API (angemeldet? make cf-login)\"); raise SystemExit
+print(\" \".join(s[\"name\"] for s in d.get(\"resources\",[]) if s.get(\"default\")) or \"kein Standard (Fehler: \"+str(d.get(\"errors\",\"?\"))[:80]+\")\")'"
+cc_conf="\$K -n $CF_SYSTEM_NAMESPACE get secret cloud-controller-config -o jsonpath='{.data.config\\.yaml}' | base64 -d"
+check "Docker-Staging-Stack im Cluster: $soll_docker" "$soll_docker" \
+  "$cc_conf | sed -n 's/^ *docker_staging_stack: *//p' | head -n1"
 check "Staging-Platte 8192 MB (CNB, FINDINGS #36)" "8192" \
-  "\$K -n $CF_SYSTEM_NAMESPACE get secret cloud-controller-config -o jsonpath='{.data.config\\.yaml}' | base64 -d | sed -n 's/^ *minimum_staging_disk_mb: *//p'"
+  "$cc_conf | sed -n 's/^ *minimum_staging_disk_mb: *//p' | head -n1"
 finish

@@ -21,6 +21,10 @@ applications:
         cfk8s.io/ausnahmen-repo: <konto>/<repo>
 ```
 
+Das Konto (`owner`) muss auf der Liste erlaubter Konten der Plattform stehen (heute nur das eigene Konto); eine
+Annotation, die auf ein fremdes Konto zeigt, wird nicht gelesen und gilt als „nicht prüfbar“ – sonst könnte jede
+App die Prüfung beliebige Dateien lesen lassen.
+
 Ob `cf push` die Annotation aus dem Manifest auf dieser Plattform setzt, wird zu Beginn von B2 gemessen.
 
 ## Inhalt

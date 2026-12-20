@@ -205,25 +205,9 @@ buildpack-check:
 
 ## cf-overrides: capi-Werte aus cf/capi-overrides.yaml (Standard-Stack, Staging-Platte 8 GB)
 cf-overrides: cf-tools
-	@# Der Upstream-Helmfile setzt die Werte des capi-Charts, kennt aber keine
-	@# Ueberschreibung der CC-Konfiguration. Deshalb hier ein helm upgrade mit
-	@# --reuse-values auf dieselbe Chart-Version: nur das kommt dazu, was in
-	@# cf/capi-overrides.yaml steht. Die CC-Deployments tragen eine
-	@# checksum/config-Annotation und starten dadurch von selbst neu.
-	@# Begruendung der Werte: in cf/capi-overrides.yaml.
-	@cd "$(CF_LINK)" && \
-	 ver=$$(yq e '.charts.capi.version' versions.yaml) && \
-	 echo ">> capi $$ver: Werte aus cf/capi-overrides.yaml" && \
-	 helm --kube-context $(CTX) -n $(CF_SYSTEM_NAMESPACE) upgrade capi \
-	   oci://ghcr.io/cloudfoundry/helm/capi --version $$ver --reuse-values \
-	   -f "$(CURDIR)/cf/capi-overrides.yaml" >/dev/null
-	@$(KUBECTL) -n $(CF_SYSTEM_NAMESPACE) rollout status deploy/cloud-controller --timeout=5m
-	@# Gegenprobe an der Konfiguration, nicht an der Antwort von helm:
-	@# stacks.yaml (Standard-Stack), config.yaml (Docker-Staging-Stack, Platte).
-	@cfg=$$($(KUBECTL) -n $(CF_SYSTEM_NAMESPACE) get secret cloud-controller-config -o json) && \
-	 printf '%s' "$$cfg" | jq -r '.data["stacks.yaml"]' | base64 -d | grep '^default:' | sed 's/^/   stacks.yaml /' && \
-	 printf '%s' "$$cfg" | jq -r '.data["config.yaml"]' | base64 -d \
-	   | grep -E 'docker_staging_stack|minimum_staging_disk_mb' | sed 's/^ */   /'
+	@# Einspielen, auf alle CC-Rollouts warten, gegen die Soll-Werte pruefen
+	@# (Exit 1 bei Abweichung). Begruendung der Werte: cf/capi-overrides.yaml.
+	@CF_LINK="$(CF_LINK)" CTX="$(CTX)" CF_SYSTEM_NAMESPACE="$(CF_SYSTEM_NAMESPACE)" bash ops/cf-overrides.sh
 
 ## cf-staging-disk: alter Name von cf-overrides
 cf-staging-disk: cf-overrides
