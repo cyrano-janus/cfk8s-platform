@@ -1,8 +1,10 @@
 # Entwurf: Basis-Images und Build-Weg (Stack, CNB, minimale Distributionen)
 
 **Fassung 2, 2026-12-20** – nach Review Claude Fable („tragfähig mit Änderungen“, 3 blockierende Befunde zu
-Stack-Umstellung und Ausnahmeformat, eingearbeitet). Fassung 1: erster Entwurf. Entscheidungen des Nutzers
-vom 2026-12-20 unten als „Vorgaben“; offene Punkte als E1–E9. Umsetzung erst nach Freigabe, in Stufen je
+Stack-Umstellung und Ausnahmeformat, eingearbeitet); Nachprüfung „tragfähig“, Hinweise N1–N5 eingearbeitet.
+Fassung 1: erster Entwurf. Entscheidungen des Nutzers
+vom 2026-12-20 unten als „Vorgaben“; offene Punkte als E1–E10 (ohne E9, um Verwechslung mit
+`cve-monitoring` E9 zu vermeiden). Umsetzung erst nach Freigabe, in Stufen je
 eigener PR.
 
 ## Vorgaben (Nutzer, 2026-12-20)
@@ -48,7 +50,7 @@ eigener PR.
 | R2 | Lifecycle in CF | `cnb` | `buildpack` (klassisch), `docker` |
 | R3 | Build-Weg eigener Images auf Kubernetes | CNB-Build | Dockerfile – Lesart offen (E7) |
 | R4 | Basis-Distribution der **Endstufe** (Docker-Lifecycle, eigene Images) | distroless, Wolfi/Chainguard, minimales Ubuntu 24.04 | jede andere (Alpine, Debian/Ubuntu voll, UBI, Jammy-basierte Run-Images …) |
-| R5 | Herkunft der CNB-Buildpacks und -Images | Registries auf einer Liste (Vorschlag: `docker.io/paketobuildpacks`, `gcr.io/paketo-buildpacks`), mit Tag; für Plattform-eigene Proben gepinnt in `versions.env` | andere Quelle |
+| R5 | Herkunft der CNB-Buildpacks und -Images | Registries auf einer Liste (Vorschlag: `docker.io/paketobuildpacks`, `gcr.io/paketo-buildpacks`), mit Tag (Digest bevorzugt, Pflicht für Plattform-eigene Images); für Plattform-eigene Proben gepinnt in `versions.env` | andere Quelle |
 
 Build-Stufen (z. B. `golang:1.26-alpine`) fallen nicht unter R4. Eine App mit zwei Abweichungen (z. B.
 `buildpack` und `cflinuxfs4`) braucht zwei Ausnahmen (R1 und R2).
@@ -88,7 +90,7 @@ ausnahmen:
   Liste stehen (heute genau das eine Konto aus `cve-monitoring/config/scan-quellen.json`); Datei höchstens 64 KB;
   YAML nur als Daten (sicherer Loader, kein Anker-/Tag-Missbrauch), striktes Schema, unbekannte Felder abgelehnt;
   in die Meldung kommen nur App, Regel, Wert, Ablauf – die Begründung gekürzt auf 120 Zeichen. Gelesen wird mit
-  einem **reinen Lese-Token** – für private Repos derselbe offene Punkt wie E9 in `cve-monitoring` (bis dahin
+  einem **reinen Lese-Token** – für private Repos derselbe offene Punkt wie das Lese-Token in `cve-monitoring` (dort E9) (bis dahin
   nur öffentliche Repos; private als `NICHT PRÜFBAR`).
 - **Selbst erklärt:** Wer die App pusht, schreibt auch die Ausnahme; die Plattform gibt nichts frei. Das deckt
   Vorgabe 4 und ist bewusst so. Optional schützt `CODEOWNERS` im App-Repo die Datei.
@@ -103,8 +105,8 @@ B5 fest (sie ergibt sich nicht aus der Repo-Liste allein).
 Prüfen und melden, nicht sperren (E4): ein hartes Verbot (klassische Buildpacks deaktivieren, `diego_docker`
 aus) träfe auch begründete Ausnahmen.
 
-- `make basis-check` (`ops/basis-check.sh`, nur lesend) für alle Apps außerhalb der Org `system`, auch
-  gestoppte; Apps ohne Droplet nur nach Lifecycle/Stack.
+- `make basis-check` (`ops/basis-check.sh`, nur lesend) für alle Apps aller Orgs, auch gestoppte und die
+  Proben in der Org `system` (`CF_ORG`); Apps ohne Droplet nur nach Lifecycle/Stack.
   - Liest `/v3/apps` (Lifecycle, Stack, Buildpacks, Annotation); bei `docker` die Image-Referenz aus dem
     aktuellen Droplet bzw. Paket und prüft sie gegen eine Liste erlaubter Präfixe (R4); sonst `NICHT PRÜFBAR`.
   - Ergebnis je App: `OK`, `AUSNAHME (bis …)`, `VERSTOSS`, `ABGELAUFEN`, `NICHT PRÜFBAR`.
@@ -124,7 +126,11 @@ aus) träfe auch begründete Ausnahmen.
     prüfen, dass die Map `stacks` tief gemischt wird (Einträge `cflinuxfs4`/`cflinuxfs5` bleiben).
   - Laufender Cluster: Chart-Werte `cloudController.default_stack` und `cloudController.docker_staging_stack` in
     `cf/capi-overrides.yaml`; das Target dafür umbenennen in `cf-overrides` (setzt auch die Staging-Platte
-    8192 MB, Vorbedingung für CNB), über `helm upgrade --reuse-values -f`.
+    8192 MB, Vorbedingung für CNB), über `helm upgrade --reuse-values -f`. Folgestellen der Umbenennung:
+    `Makefile` (Target, `.PHONY`), `README.md`, `FINDINGS.md`, Kommentar in `cf/capi-overrides.yaml`.
+  - Zwei Dateien tragen denselben Wert (`cf/upstream-values.yaml`, `cf/capi-overrides.yaml`): Kommentar mit
+    Verweis in beiden, `make verify` vergleicht sie. Pfad in `ADDITIONAL_VALUES_FILES` absolut (`ops/cf-up.sh`
+    wechselt vorher nach `$CF_LINK`).
   - Gegenprobe im Target: `stacks.yaml` im Secret des Cloud Controllers, `cf curl /v3/stacks` (`default`), und
     `make verify` prüft Standard-Stack und Staging-Platte.
   - Docker-Probe: eine Docker-App vor und nach dem Wechsel stagen (Wirkung von `docker_staging_stack` in diesem
@@ -141,7 +147,9 @@ aus) träfe auch begründete Ausnahmen.
   zuerst messen, ob `cf push` Annotationen aus dem Manifest setzt.
 - **B3 Proben/Beispiele (`cfk8s-samples`):** je App auf `cnb` + `cflinuxfs5` oder begründete Ausnahme; je
   Sprache messen, ob die Paketo-Buildpacks auf `cflinuxfs5` laufen (FINDINGS #36 vermutlich auf `cflinuxfs4`
-  gemessen), dazu Staging-Zeit und Droplet-Größe; Buildpack-Referenzen nach R5 gepinnt. `make live-probes` grün.
+  gemessen), dazu Staging-Zeit und Droplet-Größe; Buildpack-Referenzen nach R5 gepinnt – festlegen, wie der Wert aus
+  `versions.env` der Plattform in die Proben kommt (z. B. `-b` aus dem Probe-Skript statt im Manifest in
+  `cfk8s-samples`). `make live-probes` grün.
 - **B4 Broker (`osb-broker-go`):** vorher klären, ob es ein minimales Paketo-Run-Image auf Ubuntu 24.04 gibt
   (nicht gesichert; ein Jammy-basiertes „tiny“ erfüllt Vorgabe 3 nicht). Dann CNB-Build gegen heutiges
   Dockerfile vergleichen (Größe, Trivy-Funde, Reproduzierbarkeit). Builder und Run-Image als `*_IMAGE=` mit
@@ -160,7 +168,7 @@ aus) träfe auch begründete Ausnahmen.
 | E6 | Klassische Buildpacks für `cflinuxfs4` | installiert lassen, solange eine Ausnahme sie nutzt; Entfernen als eigener Schritt |
 | E7 | Ist ein Dockerfile mit distroless-/Wolfi-Endstufe eine Ausnahme? | Vorgabe 2 („CNB vorrangig“) spricht dafür, Vorgabe 3 (distroless erlaubt) dagegen. Vorschlag: erlaubt ohne Ausnahme, wenn die Endstufe R4 erfüllt; CNB ist Standard für **neue** Images |
 | E8 | Patchstand der Stacks („auf die neuesten cflinuxfs“) | Stack-Tags wie die Buildpacks in `versions.env` führen (bewusste Abweichung vom Upstream-Pin), `buildpack-check` um Stacks erweitern |
-| E9 | Geltungsbereich | alle Orgs außer `system`, auch gestoppte Apps |
+| E10 | Geltungsbereich | alle Orgs einschließlich `system` (dort liegen die Proben aus `live-probes`/`asg-probe`), auch gestoppte Apps |
 
 ## Risiken und Grenzen
 
