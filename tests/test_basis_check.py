@@ -431,6 +431,40 @@ class MeldungTest(unittest.TestCase):
 
 
 class WiringTest(unittest.TestCase):
+    @unittest.skipUnless(subprocess.run(["/usr/bin/python3", "-c", "import yaml"], capture_output=True).returncode == 0
+                         if os.path.exists("/usr/bin/python3") else False, "/usr/bin/python3 mit PyYAML noetig")
+    def test_wrapper_falls_back_to_python_with_yaml(self):
+        """Hermes-Fall: erstes python3 im PATH ohne PyYAML -> /usr/bin/python3."""
+        with tempfile.TemporaryDirectory() as d:
+            t = pathlib.Path(d)
+            for name, body in {"python3": "exit 1", "gh": "exit 0",
+                               "cf": "echo '{\"resources\": []}'"}.items():
+                (t / name).write_text("#!/bin/sh\n" + body + "\n")
+                (t / name).chmod(0o755)
+            env = {"PATH": f"{t}:/usr/bin:/bin", "HOME": d}
+            r = subprocess.run(["bash", str(ROOT / "ops" / "basis-check.sh")], capture_output=True, text=True, env=env)
+            self.assertEqual((r.returncode, r.stdout), (0, "OK keine Apps\n"), r.stderr)
+            env["BASIS_CHECK_PYTHON"] = str(t / "python3")
+            r = subprocess.run(["bash", str(ROOT / "ops" / "basis-check.sh")], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0)          # Kandidat ohne PyYAML wird uebersprungen ...
+            self.assertIn("kein Python 3 mit PyYAML - nehme den naechsten", r.stderr)   # ... mit Hinweis
+            for builtin in ("true", "echo"):           # Builtins bestehen die Probe nicht
+                env["BASIS_CHECK_PYTHON"] = builtin
+                r = subprocess.run(["bash", str(ROOT / "ops" / "basis-check.sh")], capture_output=True, text=True, env=env)
+                self.assertEqual((r.returncode, r.stdout), (0, "OK keine Apps\n"), builtin)
+            # Positivfall: ein taugliches BASIS_CHECK_PYTHON (Pfad mit Leerzeichen) hat Vorrang.
+            sp = t / "mit leer"
+            sp.mkdir()
+            mark = t / "benutzt"
+            (sp / "py").write_text(f"#!/bin/sh\n[ \"$1\" = -c ] || touch '{mark}'\n"   # nur der echte Lauf markiert
+                                   "exec /usr/bin/python3 \"$@\"\n")
+            (sp / "py").chmod(0o755)
+            env["BASIS_CHECK_PYTHON"] = str(sp / "py")
+            r = subprocess.run(["bash", str(ROOT / "ops" / "basis-check.sh")], capture_output=True, text=True, env=env)
+            self.assertEqual((r.returncode, r.stdout), (0, "OK keine Apps\n"), r.stderr)
+            self.assertTrue(mark.exists())
+            self.assertEqual(r.stderr, "")
+
     def test_make_target_and_scripts(self):
         mk = (ROOT / "Makefile").read_text()
         self.assertIn("basis-check:\n\t@bash ops/basis-check.sh", mk)
