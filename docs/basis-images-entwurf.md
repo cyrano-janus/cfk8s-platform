@@ -16,6 +16,10 @@ eigener PR.
 3. **Nur minimale Distributionen ohne Begründung:** Ubuntu 24.04 in minimaler Form (CF: `cflinuxfs5`; außerhalb
    CF: minimale CNB-Run-Images), distroless, Wolfi/Chainguard. Alles andere ist eine Ausnahme.
 4. **Ausnahmen werden im Repo der App begründet.**
+5. **Geändert am 2026-12-20 (nach B3):** In CF sind klassische Buildpacks auf `cflinuxfs` und CNB gleichermaßen
+   ohne Ausnahme erlaubt. Docker-Apps sind eine dokumentierte Ausnahme und sollen auf CF so selten wie möglich
+   laufen. Beim Stack bleibt Vorgabe 1 (`cflinuxfs5` Standard, `cflinuxfs4` nur mit Ausnahme). Vorgabe 2 gilt
+   damit in CF nicht mehr als Vorrang, sondern als gleichwertige Wahl; für eigene Images auf Kubernetes bleibt sie.
 
 ## Entscheidungen (Nutzer, 2026-12-20)
 
@@ -24,6 +28,13 @@ E1–E8 und E10 **wie vorgeschlagen** (Tabelle „Offene Entscheidungen“). Die
 danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern.
 
 ## Stand der Umsetzung
+
+- **Regeländerung R2** (PR „R2: klassische Buildpacks erlaubt“, Vorgabe 5): `make basis-check` meldet bei
+  `buildpack` keine Abweichung mehr, nur noch bei `docker` (und unbekannten Lifecycles). R1, R4, R5 unverändert.
+  Damit entfallen die R2-Ausnahmen der Messproben (`cfk8s-samples`). `retroboard-test` ist am 2026-12-20 auf
+  `cflinuxfs5` umgezogen (Restage aus dem vorhandenen Paket, weiter `nodejs_buildpack`) und damit regelkonform.
+  Die folgenden Abschnitte zu B1–B3 beschreiben den Stand ihrer Zeit; wo sie R2-Abweichungen für `buildpack`
+  nennen, gilt das nicht mehr.
 
 - **B1** (PR „B1: cflinuxfs5 als Standard-Stack“): `cf/upstream-values.yaml` (Neuaufbau, über
   `ADDITIONAL_VALUES_FILES` in `ops/cf-up.sh`; tiefes Mischen mit `helmfile build --embed-values` geprüft),
@@ -88,13 +99,13 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
 | Nr. | Regel | Ohne Begründung erlaubt | Ausnahme |
 |---|---|---|---|
 | R1 | Stack in CF (gilt nicht für Docker-Apps) | `cflinuxfs5` | `cflinuxfs4` |
-| R2 | Lifecycle in CF | `cnb` | `buildpack` (klassisch), `docker` |
+| R2 | Lifecycle in CF | `cnb`, `buildpack` (klassisch, auf `cflinuxfs`; seit 2026-12-20, Vorgabe 5) | `docker` – so selten wie möglich |
 | R3 | Build-Weg eigener Images auf Kubernetes | CNB-Build | Dockerfile – Lesart offen (E7) |
 | R4 | Basis-Distribution der **Endstufe** (Docker-Lifecycle, eigene Images) | distroless, Wolfi/Chainguard, minimales Ubuntu 24.04 | jede andere (Alpine, Debian/Ubuntu voll, UBI, Jammy-basierte Run-Images …) |
 | R5 | Herkunft der CNB-Buildpacks und -Images | Registries auf einer Liste (Vorschlag: `docker.io/paketobuildpacks`, `gcr.io/paketo-buildpacks`), mit Tag (Digest bevorzugt, Pflicht für Plattform-eigene Images); für Plattform-eigene Proben gepinnt in `versions.env` | andere Quelle |
 
 Build-Stufen (z. B. `golang:1.26-alpine`) fallen nicht unter R4. Eine App mit zwei Abweichungen (z. B.
-`buildpack` und `cflinuxfs4`) braucht zwei Ausnahmen (R1 und R2).
+`docker` und ein Image außerhalb der Liste) braucht zwei Ausnahmen (R2 und R4).
 
 ## Ausnahmen im Repo der App (Vorgabe 4)
 
@@ -103,12 +114,12 @@ Datei **fest** unter `.cfk8s/ausnahmen.yaml` im Repo der App, per PR geändert:
 ```yaml
 schema: 1
 ausnahmen:
-  - app: retroboard-test        # CF-App-Name (Pflicht); bei Images: Image-Referenz ohne Tag
+  - app: meine-app              # CF-App-Name (Pflicht); bei Images: Image-Referenz ohne Tag
     space: <org>/<space>        # optional, eindeutig machen
-    regel: R2                   # R1–R5
-    wert: buildpack             # was abweicht
+    regel: R1                   # R1–R5
+    wert: cflinuxfs4            # was abweicht
     begruendung: >-
-      Umstieg auf CNB in B3 geplant; bis dahin klassischer Node-Buildpack.
+      Abhängigkeit X läuft auf Ubuntu 24.04 noch nicht; Umstieg, sobald Version Y erscheint.
     erstellt: 2026-12-20
     ablauf: 2027-06-18          # Pflicht, höchstens 180 Tage nach `erstellt` (E2)
 ```
@@ -119,7 +130,7 @@ ausnahmen:
 
   ```yaml
   applications:
-    - name: retroboard-test
+    - name: meine-app
       metadata:
         annotations:
           cfk8s.io/ausnahmen-repo: <konto>/<repo>
@@ -144,8 +155,8 @@ B5 fest (sie ergibt sich nicht aus der Repo-Liste allein).
 
 ## Durchsetzung
 
-Prüfen und melden, nicht sperren (E4): ein hartes Verbot (klassische Buildpacks deaktivieren, `diego_docker`
-aus) träfe auch begründete Ausnahmen.
+Prüfen und melden, nicht sperren (E4): ein hartes Verbot (`diego_docker` aus) träfe auch begründete
+Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
 
 - `make basis-check` (`ops/basis-check.sh`, nur lesend) für alle Apps aller Orgs, auch gestoppte und die
   Proben in der Org `system` (`CF_ORG`); Apps ohne Droplet nur nach Lifecycle/Stack.

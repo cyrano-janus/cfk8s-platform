@@ -5,7 +5,7 @@ Regeln und Ausnahmeformat: docs/basis-images-entwurf.md, docs/ausnahmen-format.m
 Geprueft werden alle Apps aller Orgs (auch `system`, auch gestoppte, E10):
 
   R1  Stack (nur buildpack/cnb)          erlaubt: Standard-Stack aus cf/capi-overrides.yaml
-  R2  Lifecycle                          erlaubt: cnb
+  R2  Lifecycle                          erlaubt: cnb und buildpack (klassisch); docker nur mit Ausnahme
   R4  Image einer Docker-App (Droplet)   erlaubt: Praefixe aus cf/basis-regeln.json
   R5  Quelle der CNB-Buildpacks          erlaubt: Praefixe aus cf/basis-regeln.json, gepinnt
                                          (Tag ausser `latest`, oder Digest); keine Angabe = NICHT PRUEFBAR
@@ -324,7 +324,7 @@ def deviations(app: dict, image, rules: dict) -> tuple[list[tuple[str, str]], li
     dev, unknown = [], []
     if typ in ("buildpack", "cnb") and data.get("stack") != rules["stack"]:
         dev.append(("R1", str(data.get("stack") or "?")))
-    if typ != "cnb":
+    if typ not in ("buildpack", "cnb"):   # Regel seit 2026-12-20: nur docker (oder Unbekanntes) weicht ab
         dev.append(("R2", str(typ or "?")))
     if typ == "docker":
         if image is None:
