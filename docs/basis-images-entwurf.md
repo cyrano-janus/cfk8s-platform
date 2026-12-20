@@ -39,9 +39,9 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   wöchentlichen Hermes-Job (Einrichtung separat freizugeben). Gemessen 2026-12-20: `cf push` setzt Annotationen
   aus dem Manifest; das Image einer Docker-App steht am Droplet (`/v3/apps/:guid/droplets/current`). Erster Lauf:
   `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Form der Buildpack-Referenzen
-  bei CNB-Apps: in B2 noch offen (normalisiert), seit B3 gemessen (s. u.). Eine CNB-App ohne Buildpack-Angabe ist
-  `NICHT PRÜFBAR`; `:latest` gilt nicht als gepinnt. Die Form ist seit B3 gemessen:
-  `docker://docker.io/paketobuildpacks/<name>:<tag>[@sha256:…]` (FINDINGS #39). R3 prüft `basis-check` nicht (eigene
+  bei CNB-Apps: in B2 noch offen (normalisiert), seit B3 gemessen:
+  `docker://docker.io/paketobuildpacks/<name>:<tag>[@sha256:…]` (FINDINGS #39). Eine CNB-App ohne Buildpack-Angabe
+  ist `NICHT PRÜFBAR`; `:latest` gilt nicht als gepinnt. R3 prüft `basis-check` nicht (eigene
   Images auf Kubernetes, Stufe B5).
 - **B3** (PR „B3: make cnb-samples“): `make cnb-samples` (`ops/cnb-samples.sh`) pusht die `*-hello`-Apps aus
   `cfk8s-samples` mit `--lifecycle cnb` auf den Standard-Stack in den Space `system/basis-samples` und prüft
@@ -50,7 +50,9 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   (FINDINGS #39): Go, Node.js, Python, Java und Procfile laufen auf `cflinuxfs5`; nginx (static-hello), Ruby, PHP
   und .NET nicht – Paketo führt deren Laufzeiten bzw. ICU nicht für die CF-Stacks, auf `cflinuxfs4` ebenso. Die
   Messproben `db-probe` und `service-live-probes` bleiben beim `binary_buildpack` und tragen eine begründete
-  Ausnahme (R2) in `cfk8s-samples/.cfk8s/ausnahmen.yaml`, bis 2027-06-18. `make basis-check` meldet die fünf
+  Ausnahme (R2) in `cfk8s-samples/.cfk8s/ausnahmen.yaml`, bis 2027-06-18. Geprüft sind Datei und Zuordnung zu den
+  App-Namen; eine `AUSNAHME`-Zeile von `make basis-check` ist live nicht gemessen, weil die Proben-Apps nur während
+  `make live-probes`/`make asg-probe` bestehen. `make basis-check` meldet die fünf
   CNB-Apps mit OK. **Offene Entscheidung (Nutzer):** static-hello, ruby-hello, php-hello, dotnet-hello –
   (a) weitere Quellen auf die R5-Liste (Heroku baut Ruby auf `cflinuxfs5`, braucht aber Anpassungen),
   (b) klassische Buildpacks dafür installieren und als Ausnahme führen, oder (c) die Beispiele zurückstellen.
