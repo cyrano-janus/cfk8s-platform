@@ -71,8 +71,8 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
 - **B3b** (PR „B3b: klassische Buildpacks“): `make cf-buildpacks` legt nginx-, ruby-, php- und dotnet-core-Buildpack
   an (Versionen in `versions.env`, je `cflinuxfs4` und `cflinuxfs5`); `make cnb-samples` pusht die vier Beispiele
   damit auf den Standard-Stack und prüft sie wie die CNB-Apps (Lifecycle `buildpack`, Stack, Buildpack an App und
-  Droplet). Gemessen (FINDINGS #40): alle vier laufen auf `cflinuxfs5`; ruby-hello brauchte ein Procfile.
-  Klassische Buildpacks auf `cflinuxfs*` sind nach der geänderten Regel (Nutzer, 2026-12-20) ohne Ausnahme erlaubt.
+  Droplet). Gemessen (FINDINGS #40): alle vier laufen auf `cflinuxfs5`; ruby-hello brauchte ein Procfile. Nach
+  Vorgabe 5 regelkonform, ohne Ausnahme.
 
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 

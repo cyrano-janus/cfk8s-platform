@@ -2,8 +2,8 @@
 # cnb-samples (Stufe B3 der Basis-Image-Regeln): die *-hello-Apps aus cfk8s-samples mit Cloud Native
 # Buildpacks auf dem Standard-Stack pushen und pruefen. Aufruf: `make cnb-samples` (Minuten).
 # Dazu die vier Beispiele ohne Paketo-Weg auf den CF-Stacks (static-, ruby-, php-, dotnet-hello) mit dem
-# klassischen Buildpack - Entscheidung Nutzer 2026-12-20; klassische Buildpacks auf cflinuxfs sind nach der
-# geaenderten Regel ohne Ausnahme erlaubt.
+# klassischen Buildpack - Entscheidung Nutzer 2026-12-20; klassische Buildpacks sind nach Vorgabe 5 des
+# Entwurfs (R2) ohne Ausnahme erlaubt, beim Stack gilt weiter cflinuxfs5 (R1).
 #
 # WAS ES TUT
 #

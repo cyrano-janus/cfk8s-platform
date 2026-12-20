@@ -1786,5 +1786,5 @@ Droplet-Größen sind nicht gemessen.
   Quelltext der Apps und belegen nur, dass die App antwortet.
 
 **Folge:** `make cnb-samples` pusht alle neun `*-hello`-Apps: fünf mit CNB, vier klassisch. Klassische Buildpacks
-auf `cflinuxfs*` sind nach der geänderten Regel (Nutzer, 2026-12-20) ohne Ausnahme erlaubt; Versionen in
-`versions.env` (`NGINX_`, `RUBY_`, `PHP_`, `DOTNET_CORE_BUILDPACK_TAG`), `make buildpack-check` zeigt neuere.
+auf `cflinuxfs5` sind nach der geänderten Regel (Nutzer, 2026-12-20; Entwurf Vorgabe 5) ohne Ausnahme erlaubt;
+Versionen in `versions.env` (`NGINX_`, `RUBY_`, `PHP_`, `DOTNET_CORE_BUILDPACK_TAG`), `make buildpack-check` zeigt neuere.
