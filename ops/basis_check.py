@@ -109,10 +109,14 @@ def safe(s, n: int = LINE_MAX) -> str:
 
 def show_link(v: str) -> str:
     """Anzeige einer Buildpack-Angabe: Zugangsdaten vor dem @ maskieren, Schema entschaerft (kein Auto-Link)."""
-    m = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*)://([^/@]*@)?(.*)$", v, re.S)
+    m = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*)://(.*)$", v, re.S)
     if not m:
         return v
-    return f"{m.group(1)}[:]//" + ("***@" if m.group(2) else "") + m.group(3)
+    rest = m.group(2)
+    at = re.split(r"[?#]", rest, maxsplit=1)[0].rfind("@")   # Userinfo bis zum letzten @ vor ?/# (auch mit / darin)
+    if at >= 0:
+        rest = "[maskiert]@" + rest[at + 1:]
+    return (f"{m.group(1)}[:]//" + rest).replace("://", "[:]//")
 
 
 def normalize(ref: str) -> str:

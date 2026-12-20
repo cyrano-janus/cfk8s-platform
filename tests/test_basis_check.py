@@ -188,7 +188,13 @@ class CheckTest(unittest.TestCase):
         text = " ".join(t for _, t in lines)
         self.assertNotIn("geheim", text)
         self.assertNotIn("https://", text)
-        self.assertIn("R5 https[:]//***@git.example/bp", text)
+        self.assertIn("R5 https[:]//[maskiert]@git.example/bp", text)
+        for raw, want in [("https://a@b:tok@host/x", "https[:]//[maskiert]@host/x"),
+                          ("https://user:pa/ss@host/x#v1", "https[:]//[maskiert]@host/x#v1"),
+                          ("https://h/x#ref@y", "https[:]//h/x#ref@y"),
+                          ("https://h/x https://u:p@h2/y", "https[:]//[maskiert]@h2/y"),
+                          ("git://h/x?a=https://z", "git[:]//h/x?a=https[:]//z")]:
+            self.assertEqual(bc.show_link(raw), want, raw)
         self.assertIn(("OK", "team/dev/y"), lines)
 
     def test_empty_buildpack_list_is_check_error(self):
