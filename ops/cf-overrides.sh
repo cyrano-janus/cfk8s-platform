@@ -5,7 +5,8 @@
 # Ueberschreibung der CC-Konfiguration. Deshalb ein helm upgrade mit --reuse-values auf dieselbe Chart-
 # Version: nur das kommt dazu, was in cf/capi-overrides.yaml steht. Die CC-Deployments tragen eine
 # checksum/config-Annotation und starten dadurch neu (eine Replik, Strategie Recreate: die CF-API ist
-# fuer die Dauer kurz nicht erreichbar; laufende Apps laufen ueber Diego/Gorouter weiter).
+# fuer die Dauer kurz nicht erreichbar; laufende Apps sollten ueber Diego/Gorouter weiterlaufen -
+# erwartet, auf dieser Plattform noch nicht gemessen).
 #
 # Gegenprobe an der Konfiguration, nicht an der Antwort von helm; bei Abweichung Exit 1.
 set -euo pipefail
@@ -22,13 +23,15 @@ for v in "$want_stack" "$want_docker" "$want_disk"; do
 done
 
 ver=$(cd "$CF_LINK" && yq e '.charts.capi.version' versions.yaml)
+[[ -n "$ver" && "$ver" != null ]] || die "capi-Version in $CF_LINK/versions.yaml nicht gefunden"
 echo ">> capi $ver: Werte aus cf/capi-overrides.yaml"
 helm --kube-context "$CTX" -n "$CF_SYSTEM_NAMESPACE" upgrade capi \
   oci://ghcr.io/cloudfoundry/helm/capi --version "$ver" --reuse-values -f "$ov" >/dev/null
+# Alle vier sind Pflicht: ein stummes Ueberspringen (API kurz weg) liesse die Gegenprobe
+# zu frueh laufen, denn das Secret ist als pre-upgrade-Hook schon vor dem Rollout neu.
 for d in cloud-controller cc-worker cc-worker-clock cc-deployment-updater; do
-  if kubectl --context "$CTX" -n "$CF_SYSTEM_NAMESPACE" get deploy "$d" >/dev/null 2>&1; then
-    kubectl --context "$CTX" -n "$CF_SYSTEM_NAMESPACE" rollout status "deploy/$d" --timeout=5m
-  fi
+  kubectl --context "$CTX" -n "$CF_SYSTEM_NAMESPACE" rollout status "deploy/$d" --timeout=5m \
+    || die "Rollout von $d nicht abgeschlossen"
 done
 
 cfg=$(kubectl --context "$CTX" -n "$CF_SYSTEM_NAMESPACE" get secret cloud-controller-config -o json)
