@@ -24,6 +24,9 @@ eigener PR.
    installierten, Quelle `ghcr.io/cloudfoundry/k8s`, Versionen in `versions.env`). Fremde Buildpacks per Git- oder
    HTTP-Link (`cf push -b https://…`) sind eine Abweichung (R5) und brauchen eine begründete Ausnahme. Geprüft und
    gemeldet, nicht gesperrt (E4).
+7. **Entschieden am 2026-12-20:** Bezugsquelle für klassische Buildpacks ist vorerst nur das offene Cloud-Foundry-
+   Projekt (`ghcr.io/cloudfoundry/k8s`, Upstream-Releases). Kommerzielle Buildpacks (z. B. Tanzu/Broadcom, SAP)
+   werden nicht installiert; eine Aufnahme wäre eine neue Entscheidung des Nutzers.
 
 ## Entscheidungen (Nutzer, 2026-12-20)
 
@@ -246,8 +249,8 @@ Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
   Ausnahme beim klassischen Buildpack bleiben.
 - Herkunft klassischer Buildpacks: seit Vorgabe 6 geprüft (R5), siehe Regeltabelle. Grenzen: Als „Bestand“ gilt
   jeder in `/v3/buildpacks` installierte Name, unabhängig vom Stack und auch ein von einem Admin per
-  `cf create-buildpack` hochgeladener fremder; die Bezugsquelle sichert also `make cf-buildpacks` (heute nur
-  `ghcr.io/cloudfoundry/k8s`), nicht die Prüfung. Geprüft wird die Angabe an der App, nicht womit das laufende
+  `cf create-buildpack` hochgeladener fremder; die Bezugsquelle sichert also `make cf-buildpacks` (nur
+  `ghcr.io/cloudfoundry/k8s`, Vorgabe 7), nicht die Prüfung. Geprüft wird die Angabe an der App, nicht womit das laufende
   Droplet gebaut wurde.
 - Die Prüfung meldet, verhindert aber nichts; zwischen zwei Läufen (wöchentlich) kann eine Abweichung unbemerkt
   laufen. Ausnahmen sind selbst erklärt (siehe oben).
