@@ -20,7 +20,8 @@ for cand in ${BASIS_CHECK_PYTHON:+"$BASIS_CHECK_PYTHON"} python3 /usr/bin/python
     py=$cand
     break
   fi
-  if [ -n "${BASIS_CHECK_PYTHON:-}" ] && [ "$cand" = "$BASIS_CHECK_PYTHON" ]; then
+  if [ -n "${BASIS_CHECK_PYTHON:-}" ] && [ "$cand" = "$BASIS_CHECK_PYTHON" ] && [ -z "${gewarnt:-}" ]; then
+    gewarnt=1
     echo "basis-check: BASIS_CHECK_PYTHON=$cand ist kein Python 3 mit PyYAML - nehme den naechsten Kandidaten" >&2
   fi
 done
