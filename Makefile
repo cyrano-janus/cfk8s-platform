@@ -203,7 +203,7 @@ cf-buildpacks: cf-tools
 buildpack-check:
 	@bash ops/buildpack-check.sh
 
-## basis-check: CF-Apps gegen die Basis-Image-Regeln R1/R2/R4/R5 (nur lesend; Exit 0/3/1)
+## basis-check: CF-Apps gegen die Basis-Image-Regeln R1/R2/R4/R5 (nur lesend; Exit 0/3/1 von ops/basis-check.sh, make selbst 0/2)
 basis-check:
 	@bash ops/basis-check.sh
 

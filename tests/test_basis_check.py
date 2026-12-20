@@ -1,10 +1,13 @@
-"""B2: make basis-check (ops/basis_check.py) ohne Cluster und ohne Netz."""
+"""B2: make basis-check (ops/basis_check.py, ops/basis-check-meldung.sh) ohne Cluster und ohne Netz."""
 import base64
+import contextlib
 import datetime as dt
 import importlib.util
-import json
+import io
+import os
 import pathlib
 import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -14,18 +17,19 @@ spec.loader.exec_module(bc)
 
 TODAY = dt.date(2026, 12, 21)
 RULES = bc.load_rules()
+PAKETO_GO = "gcr.io/paketo-buildpacks/go:4.1"
 
 
-def app(name, typ="cnb", stack="cflinuxfs5", buildpacks=None, repo=None, space="s1", guid=None):
-    data = {} if typ == "docker" else {"stack": stack, "buildpacks": buildpacks or []}
+def app(name, typ="cnb", stack="cflinuxfs5", buildpacks=(PAKETO_GO,), repo=None, space="s1", guid=None):
+    data = {} if typ == "docker" else {"stack": stack, "buildpacks": list(buildpacks)}
     return {"guid": guid or f"g-{name}", "name": name, "lifecycle": {"type": typ, "data": data},
-            "metadata": {"annotations": {bc.ANNOT: repo} if repo else {}},
+            "metadata": {"annotations": {bc.ANNOT: repo} if repo is not None else {}},
             "relationships": {"space": {"data": {"guid": space}}}}
 
 
 class FakeCF:
-    def __init__(self, apps, droplets=None, pages=1):
-        self.apps, self.droplets, self.pages = apps, droplets or {}, pages
+    def __init__(self, apps, droplets=None, pages=1, droplet_error=None):
+        self.apps, self.droplets, self.pages, self.droplet_error = apps, droplets or {}, pages, droplet_error
 
     def __call__(self, path):
         if path.startswith("/v3/apps?"):
@@ -38,16 +42,18 @@ class FakeCF:
             rest = self.apps[1:] if self.pages == 2 else self.apps
             return {"resources": rest, "included": inc, "pagination": {"next": None}}
         if path.endswith("/droplets/current"):
+            if self.droplet_error:
+                return {"errors": [{"code": self.droplet_error}]}
             g = path.split("/")[3]
             return {"image": self.droplets[g]} if g in self.droplets else {"errors": [{"code": 10010}]}
         raise AssertionError(path)
 
 
-def yfile(text, private=False, size=None):
+def yfile(text, private=False, size=None, full_name="cyrano-janus/app"):
     raw = text.encode()
-    files = {"repos/cyrano-janus/app": {"private": private},
+    files = {"repos/cyrano-janus/app": {"private": private, "full_name": full_name},
              "repos/cyrano-janus/app/contents/.cfk8s/ausnahmen.yaml":
-                 {"type": "file", "encoding": "base64", "size": size or len(raw),
+                 {"type": "file", "encoding": "base64", "size": len(raw) if size is None else size,
                   "content": base64.b64encode(raw).decode()}}
 
     def gh(path):
@@ -74,19 +80,47 @@ def run(apps, gh=no_gh, **kw):
     return bc.check(FakeCF(apps, **kw), gh, RULES, TODAY)
 
 
-class RulesTest(unittest.TestCase):
-    def test_stack_from_overrides_and_lists(self):
+def statuses(lines):
+    return [s for s, _ in lines]
+
+
+LEGACY = [app("legacy", typ="buildpack", stack="cflinuxfs4", repo="cyrano-janus/app")]
+FS4 = entry(regel="R1", wert="cflinuxfs4")
+
+
+class RefsTest(unittest.TestCase):
+    def test_rules_from_repo(self):
         self.assertEqual(RULES["stack"], "cflinuxfs5")
         self.assertIn("cyrano-janus", RULES["konten"])
         self.assertEqual(RULES["max_tage"], 180)
 
-    def test_normalize_and_pin(self):
-        self.assertEqual(bc.normalize("docker://gcr.io/paketo-buildpacks/nodejs:1.2"), "gcr.io/paketo-buildpacks/nodejs:1.2")
-        self.assertEqual(bc.normalize("paketobuildpacks/nodejs:1"), "docker.io/paketobuildpacks/nodejs:1")
-        self.assertEqual(bc.normalize("nginx"), "docker.io/library/nginx")
+    def test_normalize(self):
+        n = bc.normalize
+        self.assertEqual(n("docker://gcr.io/paketo-buildpacks/nodejs:1.2"), "gcr.io/paketo-buildpacks/nodejs:1.2")
+        self.assertEqual(n("paketobuildpacks/nodejs:1"), "docker.io/paketobuildpacks/nodejs:1")
+        self.assertEqual(n("nginx"), "docker.io/library/nginx")
+        self.assertEqual(n("docker.io/nginx"), "docker.io/library/nginx")
+        self.assertEqual(n("index.docker.io/a/b"), "docker.io/a/b")
+        self.assertEqual(n("GCR.IO/distroless/static"), "gcr.io/distroless/static")
+        self.assertEqual(n("localhost:5000/a:1"), "localhost:5000/a:1")
+        self.assertEqual(n(""), "")
+
+    def test_repo_part_and_pin(self):
         self.assertEqual(bc.repo_part("localhost:5000/a/b:1"), "localhost:5000/a/b")
+        self.assertEqual(bc.repo_part("reg:5000/a@sha256:" + "a" * 64), "reg:5000/a")
         self.assertFalse(bc.pinned("docker.io/paketobuildpacks/nodejs"))
+        self.assertFalse(bc.pinned("docker.io/paketobuildpacks/nodejs:latest"))
+        self.assertFalse(bc.pinned("docker.io/paketobuildpacks/nodejs:"))
+        self.assertFalse(bc.pinned("reg:5000/a"))
         self.assertTrue(bc.pinned("docker.io/paketobuildpacks/nodejs@sha256:" + "a" * 64))
+        self.assertTrue(bc.pinned(PAKETO_GO))
+
+    def test_safe(self):
+        s = bc.safe("x\nOK team/dev/harmlos <!channel> <https://a|b> & `c`\x07")
+        self.assertNotIn("\n", s)
+        for ch in "<>&`\x07":
+            self.assertNotIn(ch, s)
+        self.assertEqual(len(bc.safe("a" * 500)), bc.LINE_MAX)
 
 
 class CheckTest(unittest.TestCase):
@@ -94,95 +128,205 @@ class CheckTest(unittest.TestCase):
         lines, rc = run([app("neu", buildpacks=["docker://gcr.io/paketo-buildpacks/nodejs:7.1.0"])])
         self.assertEqual((lines, rc), ([("OK", "team/dev/neu")], 0))
 
+    def test_cnb_without_buildpacks_not_checkable(self):
+        lines, rc = run([app("leer", buildpacks=[])])
+        self.assertEqual((statuses(lines), rc), (["NICHT PRUEFBAR"], 3))
+        self.assertIn("keine Buildpacks", lines[0][1])
+
     def test_classic_fs4_without_annotation(self):
         lines, rc = run([app("legacy", typ="buildpack", stack="cflinuxfs4", buildpacks=["nodejs_buildpack"])])
-        self.assertEqual(rc, 3)
-        self.assertEqual([l[0] for l in lines], ["VERSTOSS", "VERSTOSS"])
+        self.assertEqual((statuses(lines), rc), (["VERSTOSS", "VERSTOSS"], 3))
         self.assertIn("R1 cflinuxfs4 - keine Annotation", lines[0][1])
         self.assertIn("R2 buildpack", lines[1][1])
 
-    def test_exceptions_valid_soon_expired_other_app(self):
-        a = [app("legacy", typ="buildpack", stack="cflinuxfs4", repo="cyrano-janus/app")]
-        gh = yfile(doc(entry(), entry(regel="R1", wert="cflinuxfs4")))
-        lines, rc = run(a, gh)
-        self.assertEqual(rc, 0)
-        self.assertTrue(all(s == "AUSNAHME" for s, _ in lines))
+    def test_valid_exception(self):
+        lines, rc = run(LEGACY, yfile(doc(entry(), FS4)))
+        self.assertEqual((statuses(lines), rc), (["AUSNAHME", "AUSNAHME"], 0))
         self.assertIn("bis 2027-06-18 - Umstieg in B3 geplant", lines[0][1])
-        lines, rc = run(a, yfile(doc(entry(ablauf="2027-01-02"), entry(regel="R1", wert="cflinuxfs4"))))
+
+    def test_expiry_boundaries(self):
+        far = entry(regel="R1", wert="cflinuxfs4")
+        lines, rc = run(LEGACY, yfile(doc(entry(ablauf="2027-01-04"), far)))   # 14 Tage: warnen
         self.assertEqual(rc, 3)
         self.assertTrue(any("laeuft bald ab" in t for _, t in lines))
-        lines, rc = run(a, yfile(doc(entry(erstellt="2026-06-10", ablauf="2026-12-01"), entry(regel="R1", wert="cflinuxfs4"))))
-        self.assertIn("ABGELAUFEN", [s for s, _ in lines])
-        lines, rc = run(a, yfile(doc(entry(app="andere"), entry(app="andere", regel="R1", wert="cflinuxfs4"))))
-        self.assertEqual([s for s, _ in lines], ["VERSTOSS", "VERSTOSS"])
+        lines, rc = run(LEGACY, yfile(doc(entry(ablauf="2027-01-05"), far)))   # 15 Tage: still
+        self.assertEqual(rc, 0)
+        lines, rc = run(LEGACY, yfile(doc(entry(ablauf="2026-12-21"), far)))   # heute: noch gueltig
+        self.assertEqual(statuses(lines), ["AUSNAHME", "AUSNAHME"])
+        self.assertEqual(rc, 3)
+        lines, rc = run(LEGACY, yfile(doc(entry(erstellt="2026-06-10", ablauf="2026-12-01"), far)))
+        self.assertEqual(rc, 3)
+        self.assertIn("ABGELAUFEN", statuses(lines))
+
+    def test_latest_expiry_wins(self):
+        lines, rc = run(LEGACY, yfile(doc(entry(erstellt="2026-06-10", ablauf="2026-12-01"), entry(), FS4)))
+        self.assertEqual((statuses(lines), rc), (["AUSNAHME", "AUSNAHME"], 0))
+
+    def test_other_app_does_not_match(self):
+        lines, _ = run(LEGACY, yfile(doc(entry(app="andere"), entry(app="andere", regel="R1", wert="cflinuxfs4"))))
+        self.assertEqual(statuses(lines), ["VERSTOSS", "VERSTOSS"])
 
     def test_space_must_match(self):
-        a = [app("legacy", typ="cnb", stack="cflinuxfs4", repo="cyrano-janus/app")]
+        a = [app("legacy", stack="cflinuxfs4", repo="cyrano-janus/app")]
         lines, _ = run(a, yfile(doc(entry(regel="R1", wert="cflinuxfs4", extra="    space: team/dev\n"))))
-        self.assertEqual(lines[0][0], "AUSNAHME")
+        self.assertEqual(statuses(lines), ["AUSNAHME"])
         lines, _ = run(a, yfile(doc(entry(regel="R1", wert="cflinuxfs4", extra="    space: team/prod\n"))))
-        self.assertEqual(lines[0][0], "VERSTOSS")
+        self.assertEqual(statuses(lines), ["VERSTOSS"])
+        unknown = [app("legacy", stack="cflinuxfs4", repo="cyrano-janus/app", space="s9")]
+        lines, _ = run(unknown, yfile(doc(entry(regel="R1", wert="cflinuxfs4", extra="    space: ?/?\n"))))
+        self.assertEqual(statuses(lines), ["VERSTOSS"])
 
-    def test_unreadable_exception_sources(self):
-        a = lambda repo: [app("legacy", typ="buildpack", repo=repo)]  # noqa: E731
-        cases = [("https://github.com/cyrano-janus/app", "kein owner/repo"),
-                 ("fremd/app", "nicht auf der Liste"),
-                 ("cyrano-janus/fehlt", "fehlt in cyrano-janus/fehlt")]
-        for repo, why in cases:
-            gh = yfile(doc(entry())) if "fehlt" not in repo else (lambda p: (_ for _ in ()).throw(bc.NotFound(p)) if "contents" in p else {"private": False})
-            lines, rc = run(a(repo), gh)
-            self.assertEqual((lines[0][0], rc), ("NICHT PRUEFBAR", 3), repo)
+    def test_annotation_rejected_without_reading(self):
+        for repo, why in [("https://github.com/cyrano-janus/app", "kein owner/repo"),
+                          ("cyrano-janus/app\n", "kein owner/repo"),
+                          ("cyrano-janus/..", "kein owner/repo"),
+                          ("cyrano-janus/.", "kein owner/repo"),
+                          ("fremd/app", "nicht auf der Liste"),
+                          (["cyrano-janus/app"], "kein Text")]:
+            lines, rc = run([app("legacy", typ="buildpack", repo=repo)], no_gh)
+            self.assertEqual((statuses(lines), rc), (["NICHT PRUEFBAR"], 3), repo)
             self.assertIn(why, lines[0][1])
-        lines, _ = run(a("cyrano-janus/app"), yfile(doc(entry()), private=True))
-        self.assertIn("privates Repo", lines[0][1])
-        lines, _ = run(a("cyrano-janus/app"), yfile(doc(entry()), size=70000))
-        self.assertIn("64 KB", lines[0][1])
+
+    def test_unreadable_sources(self):
+        a = [app("legacy", typ="buildpack", repo="cyrano-janus/app")]
+        cases = [(yfile(doc(entry()), private=True), "privates Repo"),
+                 (yfile(doc(entry()), size=70000), "64 KB"),
+                 (yfile(doc(entry()) + "#" * 70000, size=10), "64 KB"),          # gelogenes size
+                 (yfile(doc(entry()), full_name="anders/app"), "umbenannt"),
+                 (yfile(doc(entry(erstellt="2099-01-01", ablauf="2099-06-30"))), "Zukunft"),
+                 (yfile("[" * 2000 + "]" * 2000), "verschachtelt"),
+                 (yfile("schema: 1\nausnahmen:\n  - 1: x\n    zz: y\n"), "Text sein")]
+        for gh, why in cases:
+            lines, rc = run(a, gh)
+            self.assertEqual((statuses(lines), rc), (["NICHT PRUEFBAR"], 3), why)
+            self.assertIn(why, lines[0][1])
+
+        def missing_repo(p):
+            raise bc.NotFound(p)
+        lines, _ = run(a, missing_repo)
+        self.assertIn("nicht gefunden oder nicht oeffentlich", lines[0][1])
+
+        def missing_file(p):
+            if "contents" in p:
+                raise bc.NotFound(p)
+            return {"private": False, "full_name": "cyrano-janus/app"}
+        lines, _ = run(a, missing_file)
+        self.assertIn(".cfk8s/ausnahmen.yaml fehlt", lines[0][1])
+
+    def test_gh_failure_only_affects_that_repo(self):
+        def broken(p):
+            raise bc.CheckError("HTTP 403 rate limit")
+        apps = [app("legacy", typ="buildpack", repo="cyrano-janus/app"),
+                app("ohne", typ="buildpack"), app("gut")]
+        lines, rc = run(apps, broken)
+        got = {t.split(" ")[0]: s for s, t in lines}
+        self.assertEqual(got["team/dev/legacy"], "NICHT PRUEFBAR")
+        self.assertEqual(got["team/dev/ohne"], "VERSTOSS")
+        self.assertEqual(got["team/dev/gut"], "OK")
+        self.assertTrue(any("GitHub-Abfrage fehlgeschlagen" in t for _, t in lines))
+        self.assertEqual(rc, 3)
 
     def test_docker_r4(self):
         apps = [app("dl", typ="docker", repo="cyrano-janus/app", guid="d1"),
                 app("alt", typ="docker", guid="d2"), app("ohne", typ="docker", guid="d3")]
         drops = {"d1": "gcr.io/distroless/static-debian12:nonroot", "d2": "cloudfoundry/diego-docker-app:latest"}
         lines, rc = run(apps, yfile(doc(entry(app="dl", wert="docker"))), droplets=drops)
-        got = {t.split(" ")[0] + " " + " ".join(t.split(" ")[1:3]): s for s, t in lines}
+        got = {" ".join(t.split(" ")[:3]): s for s, t in lines}
         self.assertEqual(got["team/dev/dl R2 docker"], "AUSNAHME")
-        self.assertNotIn("team/dev/dl R4 gcr.io/distroless/static-debian12", got)
+        self.assertFalse(any(k.startswith("team/dev/dl R4") for k in got))
         self.assertEqual(got["team/dev/alt R4 docker.io/cloudfoundry/diego-docker-app"], "VERSTOSS")
         self.assertTrue(any(s == "NICHT PRUEFBAR" and "ohne R4: kein Droplet" in t for s, t in lines))
         self.assertEqual(rc, 3)
 
-    def test_r4_exception_by_prefix(self):
-        a = [app("alt", typ="docker", repo="cyrano-janus/app", guid="d2")]
-        gh = yfile(doc(entry(app="alt", wert="docker"), entry(app="alt", regel="R4", wert="cloudfoundry/diego-docker-app")))
-        lines, rc = run(a, gh, droplets={"d2": "cloudfoundry/diego-docker-app:latest"})
-        self.assertEqual(([s for s, _ in lines], rc), (["AUSNAHME", "AUSNAHME"], 0))
+    def test_droplet_api_error_is_check_error(self):
+        with self.assertRaises(bc.CheckError):
+            run([app("x", typ="docker")], droplet_error=10002)
 
-    def test_r5_sources_and_pin(self):
-        lines, rc = run([app("x", buildpacks=["paketobuildpacks/nodejs", "docker://quay.io/fremd/bp:1",
-                                              "nodejs_buildpack", "gcr.io/paketo-buildpacks/go:4.1"])])
-        r5 = [t for _, t in lines]
-        self.assertEqual(len(r5), 3)
-        self.assertTrue(any("docker.io/paketobuildpacks/nodejs " in t for t in r5))  # ohne Tag
-        self.assertTrue(any("quay.io/fremd/bp:1" in t for t in r5))
-        self.assertTrue(any("docker.io/library/nodejs_buildpack" in t for t in r5))
+    def test_r4_exception_exact_repo(self):
+        a = [app("alt", typ="docker", repo="cyrano-janus/app", guid="d2")]
+        drops = {"d2": "cloudfoundry/diego-docker-app:latest"}
+        for wert, want in [("cloudfoundry/diego-docker-app", "AUSNAHME"),
+                           ("cloudfoundry/diego-docker-app:v2", "AUSNAHME"),   # Tag wird ignoriert
+                           ("cloudfoundry/diego", "VERSTOSS"),                 # keine Praefix-Treffer
+                           ("docker.io/", "VERSTOSS"),
+                           ("d", "VERSTOSS")]:
+            gh = yfile(doc(entry(app="alt", wert="docker"), entry(app="alt", regel="R4", wert=wert)))
+            lines, _ = run(a, gh, droplets=drops)
+            r4 = [s for s, t in lines if " R4 " in t]
+            self.assertEqual(r4, [want], wert)
+
+    def test_r5_sources_pin_and_exceptions(self):
+        bps = ["paketobuildpacks/nodejs", "docker://quay.io/fremd/bp:1", "nodejs_buildpack", PAKETO_GO,
+               "paketobuildpacks/java:latest"]
+        lines, rc = run([app("x", buildpacks=bps)])
+        texts = [t for _, t in lines]
+        self.assertEqual(len(texts), 4)
+        self.assertTrue(any(t.endswith("R5 docker.io/paketobuildpacks/nodejs - keine Annotation " + bc.ANNOT)
+                            for t in texts))
+        self.assertTrue(any(" R5 quay.io/fremd/bp:1 " in t for t in texts))
+        self.assertTrue(any(" R5 nodejs_buildpack " in t for t in texts))           # Rohwert
+        self.assertTrue(any(" R5 docker.io/paketobuildpacks/java:latest " in t for t in texts))
         self.assertEqual(rc, 3)
+        a = [app("x", buildpacks=["quay.io/fremd/bp:10"], repo="cyrano-janus/app")]
+        for wert, want in [("quay.io/fremd/bp:10", "AUSNAHME"), ("quay.io/fremd/bp", "AUSNAHME"),
+                           ("quay.io/fremd/bp:1", "VERSTOSS"), ("quay.io/fremd/", "VERSTOSS"),
+                           ("quay.io/", "VERSTOSS")]:
+            lines, _ = run(a, yfile(doc(entry(app="x", regel="R5", wert=wert))))
+            self.assertEqual(statuses(lines), [want], wert)
 
     def test_pagination_and_system_org(self):
-        apps = [app("a", buildpacks=["gcr.io/paketo-buildpacks/go:4.1"]),
-                app("b", buildpacks=["gcr.io/paketo-buildpacks/go:4.1"], space="s2")]
-        lines, rc = run(apps, pages=2)
+        lines, rc = run([app("a"), app("b", space="s2")], pages=2)
         self.assertEqual(sorted(t for _, t in lines), ["system/probe/b", "team/dev/a"])
         self.assertEqual(rc, 0)
 
-    def test_cf_failure_is_exit_1(self):
+    def test_pagination_loop_is_check_error(self):
         def cf(path):
-            return {"errors": [{"detail": "invalid token"}]}
+            return {"resources": [], "pagination": {"next": {"href": "https://api.example/v3/apps?page=2"}}}
         with self.assertRaises(bc.CheckError):
             bc.check(cf, no_gh, RULES, TODAY)
+
+    def test_odd_api_data_does_not_crash(self):
+        def cf(path):
+            return {"resources": [{"name": "kaputt", "lifecycle": {"type": "docker"}}, "kein-objekt"],
+                    "included": {"spaces": [{"name": "ohne-guid"}], "organizations": [{}]}}
+        lines, rc = bc.check(cf, no_gh, RULES, TODAY)
+        self.assertEqual(rc, 3)
+        self.assertIn("NICHT PRUEFBAR", statuses(lines))
+
+
+class MainTest(unittest.TestCase):
+    def call(self, cf, gh=no_gh):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = bc.main(cf=cf, gh=gh, today=TODAY)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_order_sanitizing_and_codes(self):
+        apps = [app("gut"), app("x\nOK team/dev/harmlos <!channel>", typ="buildpack")]
+        rc, out, _ = self.call(FakeCF(apps))
+        rows = out.splitlines()
+        self.assertEqual(rc, 3)
+        self.assertEqual(len(rows), 2)            # nur R2 (Stack ist der Standard), plus OK
+        self.assertTrue(rows[0].startswith("VERSTOSS ") and rows[-1] == "OK team/dev/gut")
+        self.assertNotIn("<", out)
+
+    def test_empty_and_failures(self):
+        rc, out, _ = self.call(FakeCF([]))
+        self.assertEqual((rc, out), (0, "OK keine Apps\n"))
+        rc, out, err = self.call(lambda p: {"errors": [{"detail": "invalid token"}]})
+        self.assertEqual((rc, out), (1, ""))
+        self.assertIn("unerwartete Antwort", err)
+
+        def boom(p):
+            raise KeyError("x")
+        rc, _, err = self.call(boom)
+        self.assertEqual(rc, 1)
+        self.assertIn("unerwarteter Fehler (KeyError)", err)
 
 
 class ParseTest(unittest.TestCase):
     def ok(self, text):
-        return bc.parse_exceptions(text, 180)
+        return bc.parse_exceptions(text, 180, TODAY)
 
     def bad(self, text, why):
         with self.assertRaises(ValueError) as c:
@@ -190,28 +334,87 @@ class ParseTest(unittest.TestCase):
         self.assertIn(why, str(c.exception))
 
     def test_valid(self):
-        e = self.ok(doc(entry()))[0]
-        self.assertEqual(e["ablauf"], dt.date(2027, 6, 18))
+        self.assertEqual(self.ok(doc(entry()))[0]["ablauf"], dt.date(2027, 6, 18))
+        self.assertEqual(self.ok(doc(entry(erstellt="'2026-12-20'")))[0]["erstellt"], dt.date(2026, 12, 20))
 
     def test_rejections(self):
         self.bad(doc(entry(ablauf="2027-06-19")), "0-180 Tage")
         self.bad(doc(entry(ablauf="2026-12-01")), "0-180 Tage")
+        self.bad(doc(entry(erstellt="2026-12-22", ablauf="2027-01-01")), "Zukunft")
         self.bad(doc(entry(extra="    wer: Person\n")), "unbekannte Felder")
         self.bad("schema: 1\nausnahmen:\n  - app: a\n    regel: R2\n", "Pflichtfelder fehlen")
         self.bad(doc(entry(regel="R9")), "R1-R5")
         self.bad(doc(entry()).replace("schema: 1", "schema: 2"), "schema muss 1")
+        self.bad(doc(entry()).replace("schema: 1", "schema: true"), "schema muss 1")
         self.bad("schema: 1\nausnahmen:\n  - &a\n" + entry()[4:] + "  - *a\n", "Anker")
-        self.bad("schema: 1\nausnahmen: !!python/object:os.system {}\n", "kein gueltiges YAML")
+        self.bad("schema: 1\nausnahmen: !!python/object:os.system {}\n", "Tags")
+        self.bad(doc(entry()).replace("wert: buildpack", "wert: !!str buildpack"), "Tags")
+        self.bad(doc(entry()).replace("app: legacy", "app: legacy\n    app: andere"), "doppelter Schluessel")
         self.bad(doc(entry(erstellt="2026-12-20T10:00:00")), "keine Uhrzeit")
+        self.bad(doc(entry(erstellt="'20261220'")), "JJJJ-MM-TT")
+        self.bad(doc(entry(erstellt="'2027-W01-1'")), "JJJJ-MM-TT")
         self.bad("- a\n", "oberste Ebene")
+        self.bad("[" * 40 + "]" * 40, "verschachtelt")
+
+
+class MeldungTest(unittest.TestCase):
+    """ops/basis-check-meldung.sh mit Attrappen fuer make und das Pruefskript."""
+
+    def melde(self, checker_out, checker_rc, make_rc=0):
+        with tempfile.TemporaryDirectory() as d:
+            t = pathlib.Path(d)
+            (t / "make").write_text(f"#!/bin/sh\nexit {make_rc}\n")
+            (t / "make").chmod(0o755)
+            chk = t / "check.sh"
+            chk.write_text(f"cat <<'X'\n{checker_out}\nX\nexit {checker_rc}\n")
+            env = {"PATH": f"{t}:/usr/bin:/bin", "BASIS_CHECK": str(chk), "CF_HOME": str(t)}
+            r = subprocess.run(["bash", str(ROOT / "ops" / "basis-check-meldung.sh")],
+                               capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0)
+        return r.stdout
+
+    def test_silent_on_ok(self):
+        self.assertEqual(self.melde("OK team/dev/a", 0), "")
+
+    def test_findings_filtered_and_limited(self):
+        rows = ["VERSTOSS team/dev/v%02d R2 buildpack - keine Annotation" % i for i in range(17)]
+        rows += ["AUSNAHME team/dev/a R2 buildpack bis 2027-06-18 - Grund",
+                 "AUSNAHME team/dev/b R2 buildpack bis 2027-01-01 (laeuft bald ab) - Grund", "OK team/dev/c"]
+        out = self.melde("\n".join(rows), 3)
+        self.assertIn("Handlungsbedarf", out)
+        self.assertEqual(out.count("\n- VERSTOSS"), 15)
+        self.assertIn("… und 3 weitere", out)
+        self.assertNotIn("team/dev/a R2", out)
+        self.assertNotIn("OK team", out)
+
+    def test_soon_expiring_is_shown(self):
+        out = self.melde("AUSNAHME team/dev/b R2 buildpack bis 2027-01-01 (laeuft bald ab) - Grund", 3)
+        self.assertIn("- AUSNAHME team/dev/b", out)
+        self.assertNotIn("weitere", out)
+
+    def test_errors(self):
+        self.assertIn("Pruefung nicht moeglich", self.melde("basis-check: keine CF-Sitzung", 1))
+        self.assertIn("Anmeldung", self.melde("", 0, make_rc=2))
+
+    def test_without_home(self):
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "ok.sh").write_text("exit 0\n")
+            env = {"BASIS_CHECK": str(pathlib.Path(d, "ok.sh"))}
+            pathlib.Path(d, "make").write_text("#!/bin/sh\nexit 0\n")
+            os.chmod(pathlib.Path(d, "make"), 0o755)
+            env["PATH"] = f"{d}:/usr/bin:/bin"
+            r = subprocess.run(["bash", str(ROOT / "ops" / "basis-check-meldung.sh")],
+                               capture_output=True, text=True, env=env)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 
 class WiringTest(unittest.TestCase):
-    def test_make_target_and_wrapper(self):
+    def test_make_target_and_scripts(self):
         mk = (ROOT / "Makefile").read_text()
         self.assertIn("basis-check:\n\t@bash ops/basis-check.sh", mk)
-        r = subprocess.run(["bash", "-n", str(ROOT / "ops" / "basis-check.sh")])
-        self.assertEqual(r.returncode, 0)
+        for s in ("basis-check.sh", "basis-check-meldung.sh"):
+            r = subprocess.run(["bash", "-n", str(ROOT / "ops" / s)])
+            self.assertEqual(r.returncode, 0, s)
 
 
 if __name__ == "__main__":

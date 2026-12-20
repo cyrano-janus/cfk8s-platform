@@ -39,7 +39,8 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   wöchentlichen Hermes-Job (Einrichtung separat freizugeben). Gemessen 2026-12-20: `cf push` setzt Annotationen
   aus dem Manifest; das Image einer Docker-App steht am Droplet (`/v3/apps/:guid/droplets/current`). Erster Lauf:
   `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Nicht gesichert: Form der
-  Buildpack-Referenzen bei CNB-Apps (wird normalisiert; in B3 messen). R3 prüft `basis-check` nicht (eigene
+  Buildpack-Referenzen bei CNB-Apps (wird normalisiert; in B3 messen). Eine CNB-App ohne Buildpack-Angabe ist
+  `NICHT PRÜFBAR`; `:latest` gilt nicht als gepinnt. R3 prüft `basis-check` nicht (eigene
   Images auf Kubernetes, Stufe B5).
 
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
@@ -109,12 +110,13 @@ ausnahmen:
           cfk8s.io/ausnahmen-repo: <konto>/<repo>
   ```
 
-  Ob `cf push` `metadata.annotations` aus dem Manifest auf dieser Plattform setzt, ist nicht gemessen – erster
-  Schritt in B2.
+  `cf push` setzt `metadata.annotations` aus dem Manifest (gemessen 2026-12-20, B2).
 - **Sicherheit der Abfrage:** Die Annotation kann jeder setzen, der pushen darf. Deshalb: `owner` muss auf einer
-  Liste stehen (heute genau das eine Konto aus `cve-monitoring/config/scan-quellen.json`); Datei höchstens 64 KB;
-  YAML nur als Daten (sicherer Loader, kein Anker-/Tag-Missbrauch), striktes Schema, unbekannte Felder abgelehnt;
-  in die Meldung kommen nur App, Regel, Wert, Ablauf – die Begründung gekürzt auf 120 Zeichen. Gelesen wird mit
+  Liste stehen (`cf/basis-regeln.json`, heute genau das eine eigene Konto); Datei höchstens 64 KB;
+  YAML nur als Daten (sicherer Loader, keine Anker/Tags, keine doppelten Schlüssel, Tiefe begrenzt), striktes
+  Schema, unbekannte Felder abgelehnt; in die Meldung kommen Org/Space/App, Regel, Wert, Ablauf, Repo-Name, die
+  Begründung gekürzt auf 120 Zeichen und bei ungültiger Datei ein kurzer Fehlertext – alles vorher entschärft
+  (eine Zeile, keine Steuerzeichen, kein Slack-Markup). Gelesen wird mit
   einem **reinen Lese-Token** – für private Repos derselbe offene Punkt wie das Lese-Token in `cve-monitoring` (dort E9) (bis dahin
   nur öffentliche Repos; private als `NICHT PRÜFBAR`).
 - **Selbst erklärt:** Wer die App pusht, schreibt auch die Ausnahme; die Plattform gibt nichts frei. Das deckt
@@ -135,8 +137,10 @@ aus) träfe auch begründete Ausnahmen.
   - Liest `/v3/apps` (Lifecycle, Stack, Buildpacks, Annotation); bei `docker` die Image-Referenz aus dem
     aktuellen Droplet bzw. Paket und prüft sie gegen eine Liste erlaubter Präfixe (R4); sonst `NICHT PRÜFBAR`.
   - Ergebnis je App: `OK`, `AUSNAHME (bis …)`, `VERSTOSS`, `ABGELAUFEN`, `NICHT PRÜFBAR`.
-  - Exit-Codes: 0 alles OK oder gültige Ausnahmen; 3 mindestens ein `VERSTOSS`/`ABGELAUFEN`/`NICHT PRÜFBAR`
-    oder eine Ausnahme läuft in 14 Tagen ab; 1 Prüfung selbst gescheitert (Anmeldung, API).
+  - Exit-Codes von `ops/basis-check.sh`: 0 alles OK oder gültige Ausnahmen; 3 mindestens ein
+    `VERSTOSS`/`ABGELAUFEN`/`NICHT PRÜFBAR` oder eine Ausnahme läuft in 14 Tagen ab; 1 Prüfung selbst gescheitert
+    (Anmeldung, CF-API). `make basis-check` selbst endet bei 3 und 1 mit 2. Scheitert nur die GitHub-Abfrage eines
+    Repos, ist nur dessen App `NICHT PRÜFBAR`.
 - Wöchentlich als Hermes-Job ohne Sprachmodell (wie der Buildpack-Check, mit dessen `cf-login`); Meldung nur bei
   Exit ≠ 0. Einrichtung separat freigeben.
 - Kubernetes (R3/R4, B5) über die Trivy-Ergebnisse aus `cve-monitoring`: CNB-Images tragen `io.buildpacks.*`-
