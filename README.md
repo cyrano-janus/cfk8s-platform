@@ -345,7 +345,6 @@ zurzeit ohne Mandanten.
 | Metriken der CF-Komponenten selbst | Prometheus misst heute den Broker, nicht Cloud Controller, Diego oder Gorouter |
 | Vertrauensanker hier prüfbar machen | `skip_cert_verify: false` und die Plattform-CA in den Trust-Store der Cloud-Controller-Pods (FINDINGS #31) |
 | Buildpack-Rauchtest | fehlt; auf echtem CF läuft Staging anders als auf der Vorgängerplattform |
-| `make cf-up` kennt die Staging-Platte nicht | 8 GB für CNB-Staging setzt `make cf-staging-disk` nach dem Aufbau (FINDINGS #36) |
 | `apps`: TLS am Ingress, Grenzen je Mandant | Im Betrieb das Erste, was dazukommt; heute keine ResourceQuota, das Anmeldetoken geht im Klartext über das Docker-Netz |
 | Stratos: CF verbinden ohne Abtippen | `ccadmin`-Passwort ist nicht abtippbar; Vorschlag: CF-Benutzer `admin` mit dem Stratos-Passwort, damit Stratos nach dem Login selbst verbindet — Rechte (voll oder nur Org) offen |
 | Stratos: Kubernetes-Endpunkt verbinden | Token (JWT) ist nicht abtippbar, Stratos kann K8s nicht selbst registrieren; Weg hängt davon ab, wo der Browser läuft |

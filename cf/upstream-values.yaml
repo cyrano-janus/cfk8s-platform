@@ -1,0 +1,11 @@
+# Zusaetzliche Helmfile-Werte fuer den gepinnten Upstream, nur beim Neuaufbau
+# (`make cf-up`, ueber ADDITIONAL_VALUES_FILES; der Upstream mischt sie zuletzt
+# und tief: die Stack-Images aus seiner versions.yaml bleiben erhalten -
+# geprueft 2026-12-20 mit `helmfile build --embed-values`).
+#
+# Standard-Stack cflinuxfs5 (Ubuntu 24.04), Entscheidung 2026-12-20,
+# docs/basis-images-entwurf.md (R1, E1). Derselbe Wert steht fuer den
+# laufenden Cluster in cf/capi-overrides.yaml (cloudController.default_stack);
+# `make verify` vergleicht beide.
+stacks:
+  default: cflinuxfs5
