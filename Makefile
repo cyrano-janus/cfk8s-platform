@@ -176,16 +176,22 @@ cf-buildpack-python: cf-tools
 	 done
 	@cf buildpacks | grep python_buildpack
 
-## cf-buildpacks: go/binary/java/nodejs auf die Staende aus versions.env heben
+## cf-buildpacks: go/binary/java/nodejs/nginx/ruby/php/dotnet-core auf die Staende aus versions.env heben (fehlende anlegen)
 cf-buildpacks: cf-tools
 	@# Wie cf-buildpack-python, aber Versionen aus versions.env statt aus der
 	@# versions.yaml des Upstreams - die Begruendung steht dort. Name und
 	@# Position bleiben, cf update-buildpack tauscht nur das Paket je Stack;
 	@# laufende Apps behalten ihr Droplet bis zum naechsten Restage.
+	@# Fehlt ein Buildpack (nginx/ruby/php/dotnet-core sind nicht im Standardsatz
+	@# des Upstreams), legt cf create-buildpack es hinten an; der Stack kommt aus
+	@# dem Paket. Name wie im Upstream: dotnet-core -> dotnet_core_buildpack.
 	@mkdir -p "$(CF_STATE_DIR)/buildpacks" && cd "$(CF_STATE_DIR)/buildpacks" && \
+	 vorhanden=$$(cf buildpacks 2>/dev/null | awk 'NR>3 {print $$2"@"$$3}') || exit 1; \
 	 for bp in go:$(GO_BUILDPACK_TAG) binary:$(BINARY_BUILDPACK_TAG) \
-	           java:$(JAVA_BUILDPACK_TAG) nodejs:$(NODEJS_BUILDPACK_TAG); do \
-	   name=$${bp%%:*}; tag=$${bp#*:}; \
+	           java:$(JAVA_BUILDPACK_TAG) nodejs:$(NODEJS_BUILDPACK_TAG) \
+	           nginx:$(NGINX_BUILDPACK_TAG) ruby:$(RUBY_BUILDPACK_TAG) \
+	           php:$(PHP_BUILDPACK_TAG) dotnet-core:$(DOTNET_CORE_BUILDPACK_TAG); do \
+	   name=$${bp%%:*}; tag=$${bp#*:}; cfname=$$(echo $$name | tr - _)_buildpack; \
 	   if [ ! -f $$name-buildpack-cflinuxfs4-v$$tag.zip ]; then \
 	     echo ">> $$name-buildpack $$tag exportieren"; \
 	     crane export "$(BUILDPACK_REGISTRY)/$$name-buildpack:$$tag" - | tar -x -f - || exit 1; \
@@ -193,11 +199,15 @@ cf-buildpacks: cf-tools
 	   for stack in cflinuxfs4 cflinuxfs5; do \
 	     zip=$$name-buildpack-$$stack-v$$tag.zip; \
 	     test -f "$$zip" || { echo "fehlt: $$zip" >&2; exit 1; }; \
-	     cf update-buildpack $${name}_buildpack -p "$$zip" -s $$stack >/dev/null || exit 1; \
-	     echo "   $${name}_buildpack $$tag ($$stack)"; \
+	     if printf '%s\n' "$$vorhanden" | grep -qx "$$cfname@$$stack"; then \
+	       cf update-buildpack $$cfname -p "$$zip" -s $$stack >/dev/null || exit 1; \
+	     else \
+	       cf create-buildpack $$cfname "$$zip" 100 >/dev/null || exit 1; \
+	     fi; \
+	     echo "   $$cfname $$tag ($$stack)"; \
 	   done; \
 	 done
-	@cf buildpacks | grep -E "^ *[0-9]+ +(go|binary|java|nodejs)_buildpack"
+	@cf buildpacks | grep -E "^ *[0-9]+ +(go|binary|java|nodejs|nginx|ruby|php|dotnet_core)_buildpack"
 
 ## buildpack-check: installierte Buildpacks gegen die neuesten Versionen (nur lesend)
 buildpack-check:

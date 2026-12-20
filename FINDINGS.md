@@ -1749,5 +1749,42 @@ das nicht nachgesehen.
   `composer.json` und `composer.lock`. Heroku steht nicht auf der Liste erlaubter Buildpack-Quellen (R5).
 
 **Folge:** `make cnb-samples` pusht die fünf laufenden Apps (gepinnt in `versions.env`, `CNB_*_BUILDPACK`).
-static-hello, ruby-hello, php-hello und dotnet-hello bleiben vorerst ohne CNB-Weg; wie es mit ihnen weitergeht,
-ist eine offene Entscheidung im Entwurf (Abschnitt „Stand der Umsetzung“, B3).
+static-hello, ruby-hello, php-hello und dotnet-hello bleiben ohne CNB-Weg; sie laufen seit 2026-12-20 mit den
+klassischen Buildpacks (#40).
+
+## #40 — Klassische Buildpacks für nginx, Ruby, PHP und .NET laufen auf cflinuxfs5
+
+Aufgenommen am 2026-12-20, Folge von #39 (Entscheidung des Nutzers: Variante b, klassische Buildpacks).
+
+> **Geltung:** Betrifft die klassischen CF-Buildpacks aus `ghcr.io/cloudfoundry/k8s/<name>-buildpack` auf dieser
+> Plattform, Stack `cflinuxfs5`. Gemessen mit den `*-hello`-Apps aus `cfk8s-samples`.
+
+**Beobachtung:** Alle vier Images enthalten je ein Paket für `cflinuxfs4` und `cflinuxfs5`. `make cf-buildpacks`
+legt sie an (vorher nicht installiert; je Stack ein Eintrag, Positionen 9–16), ein zweiter Lauf tauscht nur die
+Pakete (weiter 16 Einträge). `make cnb-samples` pusht die Apps mit `--lifecycle buildpack -b <name>_buildpack`:
+
+| App | Buildpack | `cflinuxfs5` | Push (Staging + Start) |
+|---|---|---|---|
+| static-hello | nginx_buildpack 1.2.44 | läuft, ohne Änderung am Beispiel | 26 s |
+| ruby-hello | ruby_buildpack 1.11.6 | läuft nach Procfile (s. u.) | 64 s |
+| php-hello | php_buildpack 5.1.8 | läuft, ohne Änderung am Beispiel | 63 s |
+| dotnet-hello | dotnet_core_buildpack 2.4.57 | läuft, ohne Änderung am Beispiel (net8.0) | 100 s |
+
+Droplet-Größen sind nicht gemessen.
+
+**Messpunkte:**
+
+- Laut `manifest.yml` der Pakete für `cflinuxfs5`: dotnet-core führt SDK 8.0, 9.0, 10.0 und 11.0 (Standard 8.0.x) –
+  anders als Paketo (#39) ist net8.0 dabei; ruby führt Ruby 3.3, 3.4, 4.0 (Standard 3.4.x); php führt PHP 8.2–8.5
+  (Standard 8.3.x); nginx führt 1.30 und 1.31 (Standard 1.30.x).
+- `static-hello` bringt eine `nginx.conf` mit `{{port}}` mit; daran erkennt der nginx-Buildpack die App. Deshalb
+  nginx_buildpack, nicht staticfile_buildpack (der erwartet eine `Staticfile`).
+- `ruby-hello`: Staging lief, der Start scheiterte mit `bundler: command not found: rackup` – ohne Procfile startet
+  der klassische Ruby-Buildpack `bundle exec rackup`, und `rackup` gehört ab Rack 3 nicht mehr zu `rack`. Abhilfe im
+  Beispiel: `Procfile` mit `web: bundle exec puma -C config/puma.rb`.
+- Die erwarteten Antworttexte der Beispiele (`EXPECT_BODY`) nennen weiterhin Paketo-Namen; sie sind fester Text im
+  Quelltext der Apps und belegen nur, dass die App antwortet.
+
+**Folge:** `make cnb-samples` pusht alle neun `*-hello`-Apps: fünf mit CNB, vier klassisch. Klassische Buildpacks
+auf `cflinuxfs*` sind nach der geänderten Regel (Nutzer, 2026-12-20) ohne Ausnahme erlaubt; Versionen in
+`versions.env` (`NGINX_`, `RUBY_`, `PHP_`, `DOTNET_CORE_BUILDPACK_TAG`), `make buildpack-check` zeigt neuere.
