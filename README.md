@@ -118,7 +118,8 @@ Dazu, ebenfalls nur lesend: `make basis-check` prüft alle CF-Apps gegen die Bas
 minimale Distributionen; `docs/basis-images-entwurf.md`)
 und liest begründete Ausnahmen aus dem Repo der App (`docs/ausnahmen-format.md`). `make cnb-samples`
 (Minuten) pusht die Beispiel-Apps aus `cfk8s-samples` mit Cloud Native Buildpacks auf den Standard-Stack
-und prüft sie; welche Sprachen dort laufen, steht in `FINDINGS.md` #39.
+und prüft sie; static-, ruby-, php- und dotnet-hello laufen dort mit den klassischen Buildpacks, die
+`make cf-buildpacks` mit anlegt (`FINDINGS.md` #39, #40).
 
 `make help` listet alles. `make status` zeigt den Ist-Zustand.
 

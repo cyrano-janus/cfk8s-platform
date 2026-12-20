@@ -66,10 +66,13 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   Ausnahme (R2) in `cfk8s-samples/.cfk8s/ausnahmen.yaml`, bis 2027-06-18. Geprüft sind Datei und Zuordnung zu den
   App-Namen; eine `AUSNAHME`-Zeile von `make basis-check` ist live nicht gemessen, weil die Proben-Apps nur während
   `make live-probes`/`make asg-probe` bestehen. `make basis-check` meldet die fünf
-  CNB-Apps mit OK. **Offene Entscheidung (Nutzer):** static-hello, ruby-hello, php-hello, dotnet-hello –
-  (a) weitere Quellen auf die R5-Liste (Heroku baut Ruby auf `cflinuxfs5`, braucht aber Anpassungen),
-  (b) klassische Buildpacks dafür installieren und als Ausnahme führen, oder (c) die Beispiele zurückstellen.
-  Bis dahin werden sie nicht gepusht.
+  CNB-Apps mit OK. static-hello, ruby-hello, php-hello, dotnet-hello: Entscheidung des Nutzers 2026-12-20 –
+  klassische Buildpacks (Variante b; verworfen: Heroku auf die R5-Liste, Zurückstellen).
+- **B3b** (PR „B3b: klassische Buildpacks“): `make cf-buildpacks` legt nginx-, ruby-, php- und dotnet-core-Buildpack
+  an (Versionen in `versions.env`, je `cflinuxfs4` und `cflinuxfs5`); `make cnb-samples` pusht die vier Beispiele
+  damit auf den Standard-Stack und prüft sie wie die CNB-Apps (Lifecycle `buildpack`, Stack, Buildpack an App und
+  Droplet). Gemessen (FINDINGS #40): alle vier laufen auf `cflinuxfs5`; ruby-hello brauchte ein Procfile. Nach
+  Vorgabe 5 regelkonform, ohne Ausnahme.
 
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 

@@ -82,7 +82,7 @@ make cf-up        # nur neuer Cluster, kein Überschreiben; ein älterer holt
 export CF_HOME="$HOME/.local/state/cfk8s-platform"
 export KUBECONFIG="$CF_HOME/kubeconfig"
 make cf-login
-make cf-buildpacks     # go/binary/java/nodejs aus versions.env statt Upstream-Pin
+make cf-buildpacks     # go/binary/java/nodejs/nginx/ruby/php/dotnet-core aus versions.env; fehlende werden angelegt
 make deps pki     # cert-manager, Plattform-CA
 make services     # CNPG, RabbitMQ Cluster Operator
 cp broker/values.local.yaml.example broker/values.local.yaml   # Passwort setzen
