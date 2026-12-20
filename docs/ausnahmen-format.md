@@ -35,10 +35,10 @@ schema: 1
 ausnahmen:
   - app: meine-app            # Pflicht: CF-App-Name; bei Images: Referenz ohne Tag
     space: <org>/<space>      # optional, macht den App-Namen eindeutig
-    regel: R2                 # Pflicht: R1 | R2 | R3 | R4 | R5
-    wert: buildpack           # Pflicht: was abweicht (Stack, Lifecycle, Basis-Image, Buildpack-Quelle)
+    regel: R1                 # Pflicht: R1 | R2 | R3 | R4 | R5
+    wert: cflinuxfs4          # Pflicht: was abweicht (Stack, Lifecycle, Basis-Image, Buildpack-Quelle)
     begruendung: >-           # Pflicht, mindestens ein Satz: warum, und was der Weg zurück ist
-      Klassischer Node-Buildpack nötig, weil …; Umstieg auf CNB geplant in …
+      Abhängigkeit … läuft auf cflinuxfs5 noch nicht; Umstieg geplant, sobald …
     erstellt: 2026-12-20      # Pflicht, Datum JJJJ-MM-TT
     ablauf: 2027-06-18        # Pflicht, höchstens 180 Tage nach `erstellt`
 ```
@@ -48,8 +48,8 @@ ausnahmen:
 | `schema` | ja | genau `1` |
 | `app` | ja | muss zur geprüften App passen; ein Repo mit mehreren Apps führt je App eigene Einträge |
 | `space` | nein | `org/space`; wenn gesetzt, muss es passen |
-| `regel` | ja | eine von R1–R5; zwei Abweichungen = zwei Einträge (z. B. R1 und R2) |
-| `wert` | ja | R1: Stack (`cflinuxfs4`); R2: Lifecycle (`buildpack`, `docker`); R4: Image-Repo **ohne** Tag, exakt (`cloudfoundry/diego-docker-app`; ein Tag am Wert wird ignoriert); R5: Buildpack-Referenz exakt (`quay.io/x/bp:1.2`) oder Repo ohne Tag für alle Versionen dieses Repos (`quay.io/x/bp`) – keine Präfixe wie `docker.io/` |
+| `regel` | ja | eine von R1–R5; zwei Abweichungen = zwei Einträge (z. B. R2 und R4) |
+| `wert` | ja | R1: Stack (`cflinuxfs4`); R2: Lifecycle (`docker`; `buildpack` und `cnb` sind seit 2026-12-20 erlaubt); R4: Image-Repo **ohne** Tag, exakt (`cloudfoundry/diego-docker-app`; ein Tag am Wert wird ignoriert); R5: Buildpack-Referenz exakt (`quay.io/x/bp:1.2`) oder Repo ohne Tag für alle Versionen dieses Repos (`quay.io/x/bp`) – keine Präfixe wie `docker.io/` |
 | `begruendung` | ja | Freitext; in Meldungen nur gekürzt (120 Zeichen) |
 | `erstellt`, `ablauf` | ja | Datum `JJJJ-MM-TT`; `erstellt` nicht in der Zukunft; `ablauf` ≤ `erstellt` + 180 Tage; abgelaufen = Verstoß |
 
