@@ -1,7 +1,9 @@
 # Entwurf: Basis-Images und Build-Weg (Stack, CNB, minimale Distributionen)
 
-**Fassung 1, 2026-12-20.** Entscheidungen des Nutzers vom 2026-12-20 (unten „Vorgaben“); offene Punkte als
-E1–E6. Umsetzung erst nach Review (Claude Fable) und Freigabe, in Stufen je eigener PR.
+**Fassung 2, 2026-12-20** – nach Review Claude Fable („tragfähig mit Änderungen“, 3 blockierende Befunde zu
+Stack-Umstellung und Ausnahmeformat, eingearbeitet). Fassung 1: erster Entwurf. Entscheidungen des Nutzers
+vom 2026-12-20 unten als „Vorgaben“; offene Punkte als E1–E9. Umsetzung erst nach Freigabe, in Stufen je
+eigener PR.
 
 ## Vorgaben (Nutzer, 2026-12-20)
 
@@ -15,114 +17,158 @@ E1–E6. Umsetzung erst nach Review (Claude Fable) und Freigabe, in Stufen je ei
 
 ## Ausgangslage (gemessen 2026-12-20, nur lesend)
 
-- Stacks: `cflinuxfs4` 1.324.0 (Standard), `cflinuxfs5` 0.53.0, beide aktiv (`cf stacks`). Der Standard steht im
-  gepinnten Upstream `cf/kind-deployment/versions.yaml` (`stacks.default`); `helmfile.yaml.gotmpl` setzt daraus
-  `default_stack` **und** `docker_staging_stack` des Cloud Controllers.
-- Klassische Buildpacks go, binary, java, nodejs je für beide Stacks (`make cf-buildpacks`, Versionen in
-  `versions.env`).
-- CNB in CF: Lifecycle-Bündel `cnb/cflinuxfs4` und `cnb/cflinuxfs5` – die App läuft auf dem **Stack-Dateisystem**.
-  In CF ist die Laufzeit-Basis also immer der Stack; ein separates minimales Run-Image (z. B. Paketo „tiny“) gibt
-  es dort nicht. `cflinuxfs5` ist ein vollständiges Ubuntu-Dateisystem, gilt nach Vorgabe 3 aber als erlaubt.
-- Docker-Lifecycle: Feature-Flag `diego_docker` ist **an**.
-- Laufende Apps: eine (`retroboard-test`, klassisch, `nodejs_buildpack`, `cflinuxfs4`). Keine App mit CNB.
-- Eigene Images direkt auf Kubernetes: der Broker (`osb-broker-go`, Dockerfile, Endstufe
-  `gcr.io/distroless/static-debian12:nonroot`). Alles Übrige sind Fremd-Images (PostgreSQL, Stratos,
-  oauth2-proxy, Operatoren, Observability) – siehe E3.
-- Proben und Beispiele: `cfk8s-samples` (go, java, nodejs, python, ruby, php, dotnet, static, procfile, db-probe,
-  service-live-probes), teils klassisch, teils CNB (FINDINGS #36: `paketobuildpacks/python`).
+- **Upstream am Pin** (`CF_DIR` = `~/.local/state/cfk8s-platform/current-upstream`, `CF_KIND_COMMIT` b42a88a;
+  nicht der ältere Stand unter `cf/kind-deployment`): `versions.yaml` `stacks.default: cflinuxfs4`, Stack-Images
+  `cflinuxfs4` 1.324.0 und `cflinuxfs5` 0.53.0. `helmfile.yaml.gotmpl` setzt daraus die Chart-Werte
+  `cloudController.default_stack` und `cloudController.docker_staging_stack`.
+- **capi-Chart 1.248.1-1:** `default_stack` landet in einer eigenen Datei `stacks.yaml` (`default: …`), die
+  `cloud_controller_ng.yaml` nur über `stacks_file` einbindet. `configOverrides` mischt nur in die Hauptdatei –
+  **der Standard-Stack ist darüber nicht änderbar**. `docker_staging_stack` steht in der Hauptdatei unter `diego:`.
+- Der Upstream liest zusätzliche Werte-Dateien aus `ADDITIONAL_VALUES_FILES`, „merged last“ (README).
+- Stacks live: beide ACTIVE. Klassische Buildpacks go, binary, java, nodejs je für beide Stacks
+  (`make cf-buildpacks`, Versionen in `versions.env`). **Kein System-CNB-Buildpack registriert**; CNB-Apps holen
+  ihre Buildpacks aus einer Registry (Samples: `paketo-buildpacks/…`).
+- CNB in CF: Lifecycle-Bündel `cnb/cflinuxfs4|5` – die App läuft auf dem **Stack-Dateisystem**. In CF ist die
+  Laufzeit-Basis also immer der Stack; ein separates minimales Run-Image gibt es dort nicht. `cflinuxfs5` ist ein
+  vollständiges Ubuntu-Dateisystem, gilt nach Vorgabe 3 aber als erlaubt.
+- Feature-Flags: `diego_docker` und `diego_cnb` an.
+- **Staging-Platte live 4096 MB**, nicht 8192: `make cf-staging-disk` lief seit dem Neuaufbau (capi Revision 1,
+  2026-12-01) nicht. CNB braucht laut FINDINGS #36 mehr.
+- Laufende Apps: eine (`retroboard-test`, klassisch, `nodejs_buildpack`, `cflinuxfs4`, ohne Annotationen).
+- Eigene Images direkt auf Kubernetes: der Broker (`osb-broker-go`, Dockerfile; Build-Stufe
+  `golang:1.26-alpine`, Endstufe `gcr.io/distroless/static-debian12:nonroot`). Alles Übrige sind Fremd-Images
+  (PostgreSQL, Stratos, oauth2-proxy, Operatoren, Observability) – E3.
+- Proben und Beispiele: `cfk8s-samples` (elf Apps in einem Repo), teils klassisch, teils CNB.
 
 ## Regeln
 
 | Nr. | Regel | Ohne Begründung erlaubt | Ausnahme |
 |---|---|---|---|
-| R1 | Stack in CF | `cflinuxfs5` | `cflinuxfs4` |
+| R1 | Stack in CF (gilt nicht für Docker-Apps) | `cflinuxfs5` | `cflinuxfs4` |
 | R2 | Lifecycle in CF | `cnb` | `buildpack` (klassisch), `docker` |
-| R3 | Eigene Images auf Kubernetes | CNB-Build mit minimalem Run-Image | Dockerfile (auch mit distroless/Wolfi-Endstufe) |
-| R4 | Basis-Distribution (Docker-Lifecycle, R3-Ausnahmen) | distroless, Wolfi/Chainguard, minimales Ubuntu 24.04 | jede andere (Alpine, Debian/Ubuntu voll, UBI …) |
+| R3 | Build-Weg eigener Images auf Kubernetes | CNB-Build | Dockerfile – Lesart offen (E7) |
+| R4 | Basis-Distribution der **Endstufe** (Docker-Lifecycle, eigene Images) | distroless, Wolfi/Chainguard, minimales Ubuntu 24.04 | jede andere (Alpine, Debian/Ubuntu voll, UBI, Jammy-basierte Run-Images …) |
+| R5 | Herkunft der CNB-Buildpacks und -Images | Registries auf einer Liste (Vorschlag: `docker.io/paketobuildpacks`, `gcr.io/paketo-buildpacks`), mit Tag; für Plattform-eigene Proben gepinnt in `versions.env` | andere Quelle |
 
-Eine Ausnahme nach R2 mit `docker` muss zusätzlich R4 einhalten oder auch dafür begründet sein.
+Build-Stufen (z. B. `golang:1.26-alpine`) fallen nicht unter R4. Eine App mit zwei Abweichungen (z. B.
+`buildpack` und `cflinuxfs4`) braucht zwei Ausnahmen (R1 und R2).
 
 ## Ausnahmen im Repo der App (Vorgabe 4)
 
-Vorschlag: Datei `.cfk8s/ausnahmen.yaml` im Repo der App, maschinenlesbar, per PR geändert:
+Datei **fest** unter `.cfk8s/ausnahmen.yaml` im Repo der App, per PR geändert:
 
 ```yaml
+schema: 1
 ausnahmen:
-  - id: klassisch-nodejs
-    regel: R2                 # R1–R4
-    wert: buildpack           # was abweicht (Stack, Lifecycle, Basis-Image)
+  - app: retroboard-test        # CF-App-Name (Pflicht); bei Images: Image-Referenz ohne Tag
+    space: <org>/<space>        # optional, eindeutig machen
+    regel: R2                   # R1–R5
+    wert: buildpack             # was abweicht
     begruendung: >-
-      CNB-Node-Buildpack unterstützt <…> nicht; Umstieg geprüft am …, Ergebnis: …
-    ablauf: 2027-06-30        # Pflicht, höchstens 180 Tage in der Zukunft (E2)
+      Umstieg auf CNB in B3 geplant; bis dahin klassischer Node-Buildpack.
+    erstellt: 2026-12-20
+    ablauf: 2027-06-18          # Pflicht, höchstens 180 Tage nach `erstellt` (E2)
 ```
 
-Keine Personennamen (Organisationsregel), stattdessen Rolle oder Team. Verknüpfung zur App, damit die Plattform
-die Begründung findet: CF-Annotation im `manifest.yml` (CF v3 unterstützt `metadata.annotations` im Manifest –
-beim Prototyp prüfen, ob `cf push` sie auf der Plattform setzt):
+- **Bindung an die App:** `app` (und ggf. `space`) muss zur geprüften App passen; ein Repo mit vielen Apps
+  (`cfk8s-samples`) führt je App eigene Einträge.
+- **Verknüpfung:** Annotation im `manifest.yml` der App, **nur `owner/repo`**, keine freie URL; der Pfad ist fest.
 
-```yaml
-applications:
-  - name: retroboard-test
-    metadata:
-      annotations:
-        cfk8s.io/ausnahmen: https://github.com/<konto>/<repo>/blob/main/.cfk8s/ausnahmen.yaml
-```
+  ```yaml
+  applications:
+    - name: retroboard-test
+      metadata:
+        annotations:
+          cfk8s.io/ausnahmen-repo: <konto>/<repo>
+  ```
 
-Für R3/R4 (Kubernetes) liegt die Datei im Repo des Images; der Bezug ergibt sich aus der Quellenliste der
-Trivy-Scans (`cve-monitoring/config/scan-quellen.json`).
+  Ob `cf push` `metadata.annotations` aus dem Manifest auf dieser Plattform setzt, ist nicht gemessen – erster
+  Schritt in B2.
+- **Sicherheit der Abfrage:** Die Annotation kann jeder setzen, der pushen darf. Deshalb: `owner` muss auf einer
+  Liste stehen (heute genau das eine Konto aus `cve-monitoring/config/scan-quellen.json`); Datei höchstens 64 KB;
+  YAML nur als Daten (sicherer Loader, kein Anker-/Tag-Missbrauch), striktes Schema, unbekannte Felder abgelehnt;
+  in die Meldung kommen nur App, Regel, Wert, Ablauf – die Begründung gekürzt auf 120 Zeichen. Gelesen wird mit
+  einem **reinen Lese-Token** – für private Repos derselbe offene Punkt wie E9 in `cve-monitoring` (bis dahin
+  nur öffentliche Repos; private als `NICHT PRÜFBAR`).
+- **Selbst erklärt:** Wer die App pusht, schreibt auch die Ausnahme; die Plattform gibt nichts frei. Das deckt
+  Vorgabe 4 und ist bewusst so. Optional schützt `CODEOWNERS` im App-Repo die Datei.
+- **Ablauf:** geprüft gegen `erstellt`. Wer beide Daten hochsetzt, verlängert unbemerkt – Grenze offen benannt;
+  eine Prüfung gegen die Git-Historie wäre möglich, ist aber nicht vorgesehen.
+
+Für Images auf Kubernetes (R3/R4) liegt die Datei im Repo, das das Image baut; die Zuordnung Image → Repo legt
+B5 fest (sie ergibt sich nicht aus der Repo-Liste allein).
 
 ## Durchsetzung
 
-CF kann Lifecycle und Stack pro App nicht von sich aus erzwingen; ein hartes Verbot (klassische Buildpacks
-deaktivieren, `diego_docker` aus) träfe auch begründete Ausnahmen. Daher **prüfen und melden, nicht sperren** (E4):
+Prüfen und melden, nicht sperren (E4): ein hartes Verbot (klassische Buildpacks deaktivieren, `diego_docker`
+aus) träfe auch begründete Ausnahmen.
 
-- `make basis-check` (`ops/basis-check.sh`, nur lesend): liest alle Apps (`/v3/apps`: Lifecycle, Stack,
-  Annotation), holt bei Abweichung die Ausnahmedatei über die GitHub-API (`gh`, öffentliche und eigene private
-  Repos), prüft Regel, Wert und Ablaufdatum. Ausgabe je App: `OK`, `AUSNAHME (bis …)`, `VERSTOSS`,
-  `ABGELAUFEN`, `NICHT PRÜFBAR` (Datei fehlt/unlesbar – zählt wie Verstoß). Exit-Code wie `buildpack-check`.
-- Wöchentlich als Hermes-Job ohne Sprachmodell (wie der Buildpack-Check), Meldung nur bei Verstößen,
-  abgelaufenen oder bald (14 Tage) ablaufenden Ausnahmen.
-- Kubernetes (R3/R4): Prüfung über die Trivy-Ergebnisse aus `cve-monitoring` (M3): CNB-Images tragen
-  `io.buildpacks.*`-Labels (beim Prototyp an einem Paketo-Image prüfen), die Distribution meldet Trivy
-  (`os.Family/Name`). Grenze: distroless meldet Trivy als `debian` – erkennbar nur am Image-Namen
-  (`gcr.io/distroless/…`) oder an fehlender Paketverwaltung; Vorschlag: Liste erlaubter Basis-Präfixe.
+- `make basis-check` (`ops/basis-check.sh`, nur lesend) für alle Apps außerhalb der Org `system`, auch
+  gestoppte; Apps ohne Droplet nur nach Lifecycle/Stack.
+  - Liest `/v3/apps` (Lifecycle, Stack, Buildpacks, Annotation); bei `docker` die Image-Referenz aus dem
+    aktuellen Droplet bzw. Paket und prüft sie gegen eine Liste erlaubter Präfixe (R4); sonst `NICHT PRÜFBAR`.
+  - Ergebnis je App: `OK`, `AUSNAHME (bis …)`, `VERSTOSS`, `ABGELAUFEN`, `NICHT PRÜFBAR`.
+  - Exit-Codes: 0 alles OK oder gültige Ausnahmen; 3 mindestens ein `VERSTOSS`/`ABGELAUFEN`/`NICHT PRÜFBAR`
+    oder eine Ausnahme läuft in 14 Tagen ab; 1 Prüfung selbst gescheitert (Anmeldung, API).
+- Wöchentlich als Hermes-Job ohne Sprachmodell (wie der Buildpack-Check, mit dessen `cf-login`); Meldung nur bei
+  Exit ≠ 0. Einrichtung separat freigeben.
+- Kubernetes (R3/R4, B5) über die Trivy-Ergebnisse aus `cve-monitoring`: CNB-Images tragen `io.buildpacks.*`-
+  Labels (an einem Paketo-Image prüfen), die Distribution meldet Trivy (`os.Family/Name`); distroless meldet
+  Trivy als `debian`, daher zusätzlich Präfix-Liste.
 
 ## Stufen (je eigener PR, Review Claude Fable, Merge durch den Nutzer)
 
-- **B1 Standard-Stack `cflinuxfs5`:** Upstream nicht ändern (Pin), sondern überschreiben. Weg A: `default_stack`
-  und `docker_staging_stack` über `cf/capi-overrides.yaml` (`cloudController.configOverrides`, wie die
-  Staging-Platte; gleiche Grenze: nach `make cf-up` erneut nötig – heute nur dokumentiert). Weg B: eigener
-  Helmfile-Wert, falls der Upstream eine Überschreibung von `stacks.default` zulässt (nicht gesichert). Danach
-  `retroboard-test` per Makefile-Target auf `cflinuxfs5` neu stagen; `make verify` und `make live-probes` grün.
-  Ob CC beim Wechsel von `default_stack` bestehende Apps unverändert lässt: beim Ausrollen prüfen (erwartet: ja,
-  Apps behalten ihren Stack).
-- **B2 Prüfung und Ausnahmeformat:** `ops/basis-check.sh`, `make basis-check`, Format `.cfk8s/ausnahmen.yaml`
-  (Schema im Repo), Tests mit Attrappen ohne Cluster, Hermes-Job (Einrichtung separat freigeben).
-- **B3 Proben/Beispiele (`cfk8s-samples`):** je App auf `cnb` + `cflinuxfs5` oder begründete Ausnahme; Messung
-  Staging-Zeit und Droplet-Größe (FINDINGS #36: CNB braucht mehr Platte). `make live-probes` grün.
-- **B4 Broker (`osb-broker-go`):** CNB-Build (`pack` mit Paketo-Go-Buildpack und minimalem Run-Image) gegen
-  heutiges Dockerfile (distroless/static) vergleichen – Größe, Trivy-Funde, Reproduzierbarkeit. Bleibt das
-  Dockerfile, als Ausnahme nach R3 begründen (E5).
-- **B5 Kubernetes-Prüfung** in `cve-monitoring` (R3/R4 auf Basis der Trivy-Ergebnisse), nach B4.
+- **B1 Standard-Stack `cflinuxfs5`:**
+  - Neuaufbau: Werte-Datei `cf/upstream-values.yaml` mit `stacks.default: cflinuxfs5`, in `ops/cf-up.sh` über
+    `ADDITIONAL_VALUES_FILES` übergeben (Upstream unverändert). Vorher nur lesend mit `helmfile template`
+    prüfen, dass die Map `stacks` tief gemischt wird (Einträge `cflinuxfs4`/`cflinuxfs5` bleiben).
+  - Laufender Cluster: Chart-Werte `cloudController.default_stack` und `cloudController.docker_staging_stack` in
+    `cf/capi-overrides.yaml`; das Target dafür umbenennen in `cf-overrides` (setzt auch die Staging-Platte
+    8192 MB, Vorbedingung für CNB), über `helm upgrade --reuse-values -f`.
+  - Gegenprobe im Target: `stacks.yaml` im Secret des Cloud Controllers, `cf curl /v3/stacks` (`default`), und
+    `make verify` prüft Standard-Stack und Staging-Platte.
+  - Docker-Probe: eine Docker-App vor und nach dem Wechsel stagen (Wirkung von `docker_staging_stack` in diesem
+    Kubernetes-Diego nicht gesichert); scheitert sie, `docker_staging_stack` vorerst auf `cflinuxfs4` lassen und
+    begründen.
+  - Ob der Cloud Controller den Standard bei jedem Start aus der Datei liest (nicht aus der Datenbank): erwartet,
+    beim Ausrollen messen.
+  - Rollback: Wert ausdrücklich auf `cflinuxfs4` setzen (Entfernen der Zeile wirkt wegen `--reuse-values`
+    nicht). Apps, die in der Zwischenzeit ohne Stack-Angabe gepusht wurden, bleiben auf `cflinuxfs5`.
+  - Bestehende Apps behalten ihren Stack (Stack hängt an der App). `retroboard-test` zieht nicht durch Restage
+    um, sondern durch `stack: cflinuxfs5` in ihrem Manifest (Repo der App). Bis B3 läuft sie mit befristeter
+    Ausnahme (R2) – dafür kommt das Ausnahmeformat **in B1** (nur Format und Datei, die Prüfung in B2).
+- **B2 Prüfung:** `ops/basis-check.sh`, `make basis-check`, Schema-Prüfung, Tests mit Attrappen ohne Cluster;
+  zuerst messen, ob `cf push` Annotationen aus dem Manifest setzt.
+- **B3 Proben/Beispiele (`cfk8s-samples`):** je App auf `cnb` + `cflinuxfs5` oder begründete Ausnahme; je
+  Sprache messen, ob die Paketo-Buildpacks auf `cflinuxfs5` laufen (FINDINGS #36 vermutlich auf `cflinuxfs4`
+  gemessen), dazu Staging-Zeit und Droplet-Größe; Buildpack-Referenzen nach R5 gepinnt. `make live-probes` grün.
+- **B4 Broker (`osb-broker-go`):** vorher klären, ob es ein minimales Paketo-Run-Image auf Ubuntu 24.04 gibt
+  (nicht gesichert; ein Jammy-basiertes „tiny“ erfüllt Vorgabe 3 nicht). Dann CNB-Build gegen heutiges
+  Dockerfile vergleichen (Größe, Trivy-Funde, Reproduzierbarkeit). Builder und Run-Image als `*_IMAGE=` mit
+  Digest in `versions.env`, damit die Trivy-Erfassung (liest `FROM` und `*_IMAGE=`) die Basis weiter sieht.
+- **B5 Kubernetes-Prüfung** in `cve-monitoring` (R3/R4, Zuordnung Image → Repo), nach B4.
 
 ## Offene Entscheidungen
 
 | Nr. | Frage | Vorschlag |
 |---|---|---|
-| E1 | Weg für den Standard-Stack | Weg A (`capi-overrides.yaml`), Grenze „nach `cf-up` erneut“ später durch ein Target `cf-overrides` lösen, das `cf-staging-disk` mit abdeckt |
-| E2 | Höchstdauer einer Ausnahme | 180 Tage; Verlängerung per PR mit neuer Begründung |
-| E3 | Fremd-Images (PostgreSQL, Stratos, oauth2-proxy, Operatoren, Observability) | außerhalb von R3 (nicht selbst gebaut); R4 nur informativ, Überwachung über Trivy (M3); ein Register mit Begründung je Fremd-Image in `cfk8s-platform` |
+| E1 | Weg für den Standard-Stack | beides wie in B1: Werte-Datei für Neuaufbau, Chart-Werte für den laufenden Cluster |
+| E2 | Höchstdauer einer Ausnahme | 180 Tage ab `erstellt`; Verlängerung per PR mit neuer Begründung |
+| E3 | Fremd-Images (PostgreSQL, Stratos, oauth2-proxy, Operatoren, Observability) | außerhalb von R3 (nicht selbst gebaut); R4 nur informativ, Überwachung über Trivy (M3); Register mit Begründung je Fremd-Image in `cfk8s-platform` |
 | E4 | Prüfen oder sperren | prüfen und melden; `diego_docker` bleibt an |
 | E5 | Broker | Entscheidung nach Messung in B4 |
 | E6 | Klassische Buildpacks für `cflinuxfs4` | installiert lassen, solange eine Ausnahme sie nutzt; Entfernen als eigener Schritt |
+| E7 | Ist ein Dockerfile mit distroless-/Wolfi-Endstufe eine Ausnahme? | Vorgabe 2 („CNB vorrangig“) spricht dafür, Vorgabe 3 (distroless erlaubt) dagegen. Vorschlag: erlaubt ohne Ausnahme, wenn die Endstufe R4 erfüllt; CNB ist Standard für **neue** Images |
+| E8 | Patchstand der Stacks („auf die neuesten cflinuxfs“) | Stack-Tags wie die Buildpacks in `versions.env` führen (bewusste Abweichung vom Upstream-Pin), `buildpack-check` um Stacks erweitern |
+| E9 | Geltungsbereich | alle Orgs außer `system`, auch gestoppte Apps |
 
 ## Risiken und Grenzen
 
 - `cflinuxfs5` trägt eine 0.x-Version (0.53.0); ob der Upstream ihn als stabil führt, ist nicht gesichert – vor B1
   in den Release-Notes prüfen.
-- CNB-Staging braucht deutlich mehr Platte und Zeit (FINDINGS #36: 8 GB Staging-Platte nötig) – für große Apps
-  kann der klassische Weg eine begründete Ausnahme sein.
+- CNB-Staging braucht deutlich mehr Platte und Zeit (FINDINGS #36); große Apps können eine begründete Ausnahme
+  sein.
 - Nicht jede Sprache hat ein CNB-Gegenstück zu jedem klassischen Buildpack (z. B. `binary_buildpack` für
-  `db-probe`); je Fall in B3 prüfen.
+  `db-probe`); je Fall in B3.
 - Die Prüfung meldet, verhindert aber nichts; zwischen zwei Läufen (wöchentlich) kann eine Abweichung unbemerkt
-  laufen.
+  laufen. Ausnahmen sind selbst erklärt (siehe oben).
