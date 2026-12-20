@@ -20,6 +20,10 @@ eigener PR.
    ohne Ausnahme erlaubt. Docker-Apps sind eine dokumentierte Ausnahme und sollen auf CF so selten wie möglich
    laufen. Beim Stack bleibt Vorgabe 1 (`cflinuxfs5` Standard, `cflinuxfs4` nur mit Ausnahme). Vorgabe 2 gilt
    damit in CF nicht mehr als Vorrang, sondern als gleichwertige Wahl; für eigene Images auf Kubernetes bleibt sie.
+6. **Ergänzt am 2026-12-20:** Klassische Buildpacks nur aus dem Bestand der Plattform (die per `make cf-buildpacks`
+   installierten, Quelle `ghcr.io/cloudfoundry/k8s`, Versionen in `versions.env`). Fremde Buildpacks per Git- oder
+   HTTP-Link (`cf push -b https://…`) sind eine Abweichung (R5) und brauchen eine begründete Ausnahme. Geprüft und
+   gemeldet, nicht gesperrt (E4).
 
 ## Entscheidungen (Nutzer, 2026-12-20)
 
@@ -29,6 +33,10 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
 
 ## Stand der Umsetzung
 
+- **R5 für klassische Buildpacks** (PR „R5: Herkunft klassischer Buildpacks“, Vorgabe 6): `make basis-check` liest
+  die installierten Buildpacks (`/v3/buildpacks`, Lifecycle `buildpack`) und meldet bei klassischen Apps jede
+  Buildpack-Angabe, die kein installierter Name ist (Git-/HTTP-Link, fremder Name), als R5. Erster Lauf
+  2026-12-20: alle Apps OK.
 - **Regeländerung R2** (PR „R2: klassische Buildpacks erlaubt“, Vorgabe 5): `make basis-check` meldet bei
   `buildpack` keine Abweichung mehr, nur noch bei `docker` (und unbekannten Lifecycles). R1, R4, R5 unverändert.
   Damit entfallen die R2-Ausnahmen der Messproben (`cfk8s-samples`). `retroboard-test` ist am 2026-12-20 auf
@@ -107,7 +115,7 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
 | R2 | Lifecycle in CF | `cnb`, `buildpack` (klassisch, auf `cflinuxfs`; seit 2026-12-20, Vorgabe 5) | `docker` – so selten wie möglich |
 | R3 | Build-Weg eigener Images auf Kubernetes | CNB-Build | Dockerfile – Lesart offen (E7) |
 | R4 | Basis-Distribution der **Endstufe** (Docker-Lifecycle, eigene Images) | distroless, Wolfi/Chainguard, minimales Ubuntu 24.04 | jede andere (Alpine, Debian/Ubuntu voll, UBI, Jammy-basierte Run-Images …) |
-| R5 | Herkunft der CNB-Buildpacks und -Images | Registries auf einer Liste (Vorschlag: `docker.io/paketobuildpacks`, `gcr.io/paketo-buildpacks`), mit Tag (Digest bevorzugt, Pflicht für Plattform-eigene Images); für Plattform-eigene Proben gepinnt in `versions.env` | andere Quelle |
+| R5 | Herkunft der Buildpacks (CNB und klassisch, Vorgabe 6) und CNB-Images | klassisch: Name eines auf der Plattform installierten Buildpacks (oder keine Angabe = Auto-Erkennung); CNB: Registries auf einer Liste (Vorschlag: `docker.io/paketobuildpacks`, `gcr.io/paketo-buildpacks`), mit Tag (Digest bevorzugt, Pflicht für Plattform-eigene Images); für Plattform-eigene Proben gepinnt in `versions.env` | andere Quelle (klassisch: Git-/HTTP-Link, fremder Name) |
 
 Build-Stufen (z. B. `golang:1.26-alpine`) fallen nicht unter R4. Eine App mit zwei Abweichungen (z. B.
 `docker` und ein Image außerhalb der Liste) braucht zwei Ausnahmen (R2 und R4).
@@ -238,8 +246,6 @@ Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
   in den Release-Notes prüfen.
 - CNB-Staging braucht deutlich mehr Platte und Zeit (FINDINGS #36); seit Vorgabe 5 können solche Apps ohne
   Ausnahme beim klassischen Buildpack bleiben.
-- **Offen (Nutzer): Herkunft klassischer Buildpacks.** R5 gilt nur für CNB. Eine klassische App kann per
-  `-b <git-URL>` einen fremden Buildpack nutzen, ohne dass `make basis-check` das meldet. Die Angabe steht in
-  `lifecycle.data.buildpacks`, eine Prüfung (z. B. nur auf der Plattform installierte Buildpacks) wäre machbar.
+- Herkunft klassischer Buildpacks: seit Vorgabe 6 geprüft (R5), siehe Regeltabelle.
 - Die Prüfung meldet, verhindert aber nichts; zwischen zwei Läufen (wöchentlich) kann eine Abweichung unbemerkt
   laufen. Ausnahmen sind selbst erklärt (siehe oben).

@@ -20,7 +20,9 @@ RULES = bc.load_rules()
 PAKETO_GO = "gcr.io/paketo-buildpacks/go:4.1"
 
 
-def app(name, typ="cnb", stack="cflinuxfs5", buildpacks=(PAKETO_GO,), repo=None, space="s1", guid=None):
+def app(name, typ="cnb", stack="cflinuxfs5", buildpacks=None, repo=None, space="s1", guid=None):
+    if buildpacks is None:   # Standard je Lifecycle: Paketo (cnb) bzw. installierter klassischer Buildpack
+        buildpacks = ["nodejs_buildpack"] if typ == "buildpack" else [PAKETO_GO]
     data = {} if typ == "docker" else {"stack": stack, "buildpacks": list(buildpacks)}
     return {"guid": guid or f"g-{name}", "name": name, "lifecycle": {"type": typ, "data": data},
             "metadata": {"annotations": {bc.ANNOT: repo} if repo is not None else {}},
@@ -28,10 +30,20 @@ def app(name, typ="cnb", stack="cflinuxfs5", buildpacks=(PAKETO_GO,), repo=None,
 
 
 class FakeCF:
-    def __init__(self, apps, droplets=None, pages=1, droplet_error=None):
+    def __init__(self, apps, droplets=None, pages=1, droplet_error=None, installed=None):
         self.apps, self.droplets, self.pages, self.droplet_error = apps, droplets or {}, pages, droplet_error
+        self.installed = installed if installed is not None else [
+            {"name": "nodejs_buildpack", "lifecycle": "buildpack"}, {"name": "ruby_buildpack"},
+            {"name": "paketo-cnb", "lifecycle": "cnb"}]
 
     def __call__(self, path):
+        if path.startswith("/v3/buildpacks?"):
+            if isinstance(self.installed, dict):   # Fehlerantwort
+                return self.installed
+            if "?page=2" in path:
+                return {"resources": self.installed[1:], "pagination": {"next": None}}
+            return {"resources": self.installed[:1],
+                    "pagination": {"next": {"href": "https://api.example/v3/buildpacks?page=2&per_page=200"}}}
         if path.startswith("/v3/apps?"):
             inc = {"spaces": [{"guid": "s1", "name": "dev", "relationships": {"organization": {"data": {"guid": "o1"}}}},
                               {"guid": "s2", "name": "probe", "relationships": {"organization": {"data": {"guid": "o2"}}}}],
@@ -141,6 +153,32 @@ class CheckTest(unittest.TestCase):
         lines, rc = run([app("klassisch", typ="buildpack", buildpacks=["ruby_buildpack"]),
                          app("auto", typ="buildpack", buildpacks=[])])
         self.assertEqual((statuses(lines), rc), (["OK", "OK"], 0))
+
+    def test_classic_origin_r5(self):
+        git = "https://github.com/irgendwer/ein-buildpack#main"
+        apps = [app("git", typ="buildpack", buildpacks=[git]),
+                app("fremd", typ="buildpack", buildpacks=["eigener_buildpack"]),
+                app("cnbname", typ="buildpack", buildpacks=["paketo-cnb"]),          # CNB-Eintrag zaehlt nicht
+                app("zwei", typ="buildpack", buildpacks=["ruby_buildpack", "nodejs_buildpack"]),  # 2. Seite
+                app("leer", typ="buildpack", buildpacks=[""])]
+        lines, rc = run(apps)
+        got = {t.split(" ")[0]: (s, t) for s, t in lines}
+        self.assertEqual(rc, 3)
+        self.assertIn("R5 https://github.com/irgendwer/ein-buildpack#main", got["team/dev/git"][1])
+        self.assertIn("R5 eigener_buildpack", got["team/dev/fremd"][1])
+        self.assertIn("R5 paketo-cnb", got["team/dev/cnbname"][1])
+        self.assertEqual(got["team/dev/zwei"][0], "OK")
+        self.assertIn("R5 ?", got["team/dev/leer"][1])
+
+    def test_classic_origin_exception(self):
+        git = "https://github.com/irgendwer/ein-buildpack"
+        a = [app("legacy", typ="buildpack", buildpacks=[git], repo="cyrano-janus/app")]
+        lines, rc = run(a, yfile(doc(entry(regel="R5", wert=git))))
+        self.assertEqual((statuses(lines), rc), (["AUSNAHME"], 0))
+
+    def test_buildpack_list_error_is_check_error(self):
+        with self.assertRaises(bc.CheckError):
+            run([app("x")], installed={"errors": [{"code": 10002}]})
 
     def test_docker_and_unknown_lifecycle_deviate(self):
         ohne = app("ohne-lc")

@@ -7,9 +7,12 @@ Geprueft werden alle Apps aller Orgs (auch `system`, auch gestoppte, E10):
   R1  Stack (nur buildpack/cnb)          erlaubt: Standard-Stack aus cf/capi-overrides.yaml
   R2  Lifecycle                          erlaubt: cnb und buildpack (klassisch); docker nur mit Ausnahme
   R4  Image einer Docker-App (Droplet)   erlaubt: Praefixe aus cf/basis-regeln.json
-  R5  Quelle der CNB-Buildpacks          erlaubt: Praefixe aus cf/basis-regeln.json, gepinnt
-                                         (Tag ausser `latest`, oder Digest); keine Angabe = NICHT PRUEFBAR
-  Nicht geprueft: Herkunft klassischer Buildpacks (`-b <git-URL>`), offen im Entwurf (Risiken und Grenzen).
+  R5  Quelle der Buildpacks              CNB: Praefixe aus cf/basis-regeln.json, gepinnt (Tag ausser `latest`,
+                                         oder Digest); keine Angabe = NICHT PRUEFBAR.
+                                         Klassisch (seit 2026-12-20): nur Namen der auf der Plattform installierten
+                                         Buildpacks (/v3/buildpacks, Lifecycle buildpack); Git-/HTTP-Links und
+                                         unbekannte Namen weichen ab. Keine Angabe (Auto-Erkennung) = OK, denn
+                                         erkannt wird nur unter den installierten.
 
 Abweichungen sind erlaubt, wenn das Repo aus der Annotation `cfk8s.io/ausnahmen-repo` (nur owner/repo,
 Konto auf der Liste, oeffentlich) unter `.cfk8s/ausnahmen.yaml` eine passende, nicht abgelaufene Ausnahme
@@ -273,9 +276,9 @@ def _guid(obj, *path):
     return obj if isinstance(obj, str) else None
 
 
-def list_apps(cf) -> tuple[list[dict], dict]:
-    apps, spaces, orgs, seen = [], {}, {}, set()
-    path = "/v3/apps?per_page=200&include=space.organization"
+def _pages(cf, path: str):
+    """Alle Seiten einer CF-Liste, je Seite die Antwort. Endlose oder kaputte Folgen: CheckError."""
+    seen = set()
     while path:
         if path in seen or len(seen) >= MAX_PAGES:
             raise CheckError("Seitenfolge der CF-API endet nicht")
@@ -283,6 +286,28 @@ def list_apps(cf) -> tuple[list[dict], dict]:
         d = cf(path)
         if not isinstance(d.get("resources"), list):
             raise CheckError(f"unerwartete Antwort auf {path.split('?')[0]}")
+        yield d
+        href = _guid(d, "pagination", "next", "href")
+        if href:
+            u = urllib.parse.urlparse(href)
+            path = u.path + ("?" + u.query if u.query else "")
+        else:
+            path = None
+
+
+def installed_buildpacks(cf) -> set[str]:
+    """Namen der auf der Plattform installierten klassischen Buildpacks (alle Stacks, auch deaktivierte)."""
+    names = set()
+    for d in _pages(cf, "/v3/buildpacks?per_page=200"):
+        for b in d["resources"]:
+            if isinstance(b, dict) and isinstance(b.get("name"), str) and b.get("lifecycle", "buildpack") == "buildpack":
+                names.add(b["name"])
+    return names
+
+
+def list_apps(cf) -> tuple[list[dict], dict]:
+    apps, spaces, orgs = [], {}, {}
+    for d in _pages(cf, "/v3/apps?per_page=200&include=space.organization"):
         apps += [a for a in d["resources"] if isinstance(a, dict)]
         inc = d.get("included") or {}
         for s in inc.get("spaces") or []:
@@ -291,12 +316,6 @@ def list_apps(cf) -> tuple[list[dict], dict]:
         for o in inc.get("organizations") or []:
             if isinstance(o, dict) and isinstance(o.get("guid"), str):
                 orgs[o["guid"]] = str(o.get("name", "?"))
-        href = _guid(d, "pagination", "next", "href")
-        if href:
-            u = urllib.parse.urlparse(href)
-            path = u.path + ("?" + u.query if u.query else "")
-        else:
-            path = None
     where = {}
     for g, s in spaces.items():
         og = _guid(s, "relationships", "organization", "data", "guid")
@@ -317,8 +336,9 @@ def droplet_image(cf, guid: str):
     return img if isinstance(img, str) and img else None
 
 
-def deviations(app: dict, image, rules: dict) -> tuple[list[tuple[str, str]], list[str]]:
-    """(Abweichungen [(Regel, Wert)], nicht pruefbare Punkte)."""
+def deviations(app: dict, image, rules: dict, installed=None) -> tuple[list[tuple[str, str]], list[str]]:
+    """(Abweichungen [(Regel, Wert)], nicht pruefbare Punkte). installed: Namen klassischer Buildpacks
+    der Plattform; None = Herkunft klassischer Buildpacks nicht pruefen."""
     lc = app.get("lifecycle") if isinstance(app.get("lifecycle"), dict) else {}
     typ = lc.get("type")
     data = lc.get("data") if isinstance(lc.get("data"), dict) else {}
@@ -332,6 +352,12 @@ def deviations(app: dict, image, rules: dict) -> tuple[list[tuple[str, str]], li
             unknown.append("R4: kein Droplet, Image unbekannt")
         elif not allowed(normalize(image), rules["r4_praefixe"]):
             dev.append(("R4", repo_part(normalize(image))))
+    if typ == "buildpack" and installed is not None:
+        bps = data.get("buildpacks") if isinstance(data.get("buildpacks"), list) else []
+        for bp in bps:
+            raw = bp.strip() if isinstance(bp, str) else ""
+            if raw not in installed:
+                dev.append(("R5", raw or "?"))
     if typ == "cnb":
         bps = data.get("buildpacks") if isinstance(data.get("buildpacks"), list) else []
         if not bps:
@@ -401,6 +427,7 @@ def load_repo_exceptions(gh, repo, rules: dict, today: dt.date):
 def check(cf, gh, rules: dict, today: dt.date) -> tuple[list[tuple[str, str]], int]:
     """([(Status, Zeile)], Exit-Code). Zeilen noch nicht entschaerft (macht main)."""
     apps, where = list_apps(cf)
+    installed = installed_buildpacks(cf)
     cache: dict[str, tuple] = {}
     lines, alarm = [], False
     for app in apps:  # Reihenfolge der Ausgabe legt main fest
@@ -411,7 +438,7 @@ def check(cf, gh, rules: dict, today: dt.date) -> tuple[list[tuple[str, str]], i
         typ = _guid(app, "lifecycle", "type")
         guid = app.get("guid") if isinstance(app.get("guid"), str) else None
         image = droplet_image(cf, guid) if typ == "docker" and guid else None
-        dev, unknown = deviations(app, image, rules)
+        dev, unknown = deviations(app, image, rules, installed)
         for u in unknown:
             lines.append(("NICHT PRUEFBAR", f"{label} {u}"))
             alarm = True
