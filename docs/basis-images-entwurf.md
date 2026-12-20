@@ -70,10 +70,8 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   Digest in `versions.env` (`CNB_*_BUILDPACK`), per `-b` aus dem Skript, nicht aus dem Manifest. Gemessen
   (FINDINGS #39): Go, Node.js, Python, Java und Procfile laufen auf `cflinuxfs5`; nginx (static-hello), Ruby, PHP
   und .NET nicht – Paketo führt deren Laufzeiten bzw. ICU nicht für die CF-Stacks, auf `cflinuxfs4` ebenso. Die
-  Messproben `db-probe` und `service-live-probes` bleiben beim `binary_buildpack` und tragen eine begründete
-  Ausnahme (R2) in `cfk8s-samples/.cfk8s/ausnahmen.yaml`, bis 2027-06-18. Geprüft sind Datei und Zuordnung zu den
-  App-Namen; eine `AUSNAHME`-Zeile von `make basis-check` ist live nicht gemessen, weil die Proben-Apps nur während
-  `make live-probes`/`make asg-probe` bestehen. `make basis-check` meldet die fünf
+  Messproben `db-probe` und `service-live-probes` bleiben beim `binary_buildpack`; ihre zunächst angelegte
+  R2-Ausnahme ist seit der Regeländerung (Vorgabe 5) entfallen und entfernt (cfk8s-samples #7). `make basis-check` meldet die fünf
   CNB-Apps mit OK. static-hello, ruby-hello, php-hello, dotnet-hello: Entscheidung des Nutzers 2026-12-20 –
   klassische Buildpacks (Variante b; verworfen: Heroku auf die R5-Liste, Zurückstellen).
 - **B3b** (PR „B3b: klassische Buildpacks“): `make cf-buildpacks` legt nginx-, ruby-, php- und dotnet-core-Buildpack
@@ -246,6 +244,10 @@ Ausnahmen. Klassische Buildpacks sind seit Vorgabe 5 regulär erlaubt.
   in den Release-Notes prüfen.
 - CNB-Staging braucht deutlich mehr Platte und Zeit (FINDINGS #36); seit Vorgabe 5 können solche Apps ohne
   Ausnahme beim klassischen Buildpack bleiben.
-- Herkunft klassischer Buildpacks: seit Vorgabe 6 geprüft (R5), siehe Regeltabelle.
+- Herkunft klassischer Buildpacks: seit Vorgabe 6 geprüft (R5), siehe Regeltabelle. Grenzen: Als „Bestand“ gilt
+  jeder in `/v3/buildpacks` installierte Name, unabhängig vom Stack und auch ein von einem Admin per
+  `cf create-buildpack` hochgeladener fremder; die Bezugsquelle sichert also `make cf-buildpacks` (heute nur
+  `ghcr.io/cloudfoundry/k8s`), nicht die Prüfung. Geprüft wird die Angabe an der App, nicht womit das laufende
+  Droplet gebaut wurde.
 - Die Prüfung meldet, verhindert aber nichts; zwischen zwei Läufen (wöchentlich) kann eine Abweichung unbemerkt
   laufen. Ausnahmen sind selbst erklärt (siehe oben).

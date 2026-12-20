@@ -107,6 +107,14 @@ def safe(s, n: int = LINE_MAX) -> str:
 
 # ------------------------------------------------------------------ Image-Referenzen
 
+def show_link(v: str) -> str:
+    """Anzeige einer Buildpack-Angabe: Zugangsdaten vor dem @ maskieren, Schema entschaerft (kein Auto-Link)."""
+    m = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*)://([^/@]*@)?(.*)$", v, re.S)
+    if not m:
+        return v
+    return f"{m.group(1)}[:]//" + ("***@" if m.group(2) else "") + m.group(3)
+
+
 def normalize(ref: str) -> str:
     """docker:// weg, Registry klein, Docker Hub ausgeschrieben (nginx -> docker.io/library/nginx)."""
     ref = ref.strip()
@@ -373,11 +381,13 @@ def deviations(app: dict, image, rules: dict, installed=None) -> tuple[list[tupl
     return dev, unknown
 
 
-def _matches(e: dict, name: str, where, regel: str, wert: str) -> bool:
+def _matches(e: dict, name: str, where, regel: str, wert: str, klassisch: bool = False) -> bool:
     if e["app"] != name or e["regel"] != regel:
         return False
     if "space" in e and (where is None or e["space"] != where):
         return False
+    if regel == "R5" and klassisch:   # klassischer Buildpack: Angabe exakt (inkl. #ref), keine Image-Normalisierung
+        return e["wert"].strip() == wert
     if regel == "R4":   # Image-Repo ohne Tag, exakt
         return repo_part(normalize(e["wert"])) == wert
     if regel == "R5":   # exakte Referenz, oder Repo ohne Tag/Digest deckt alle Versionen dieses Repos
@@ -424,10 +434,19 @@ def load_repo_exceptions(gh, repo, rules: dict, today: dt.date):
         return None, f"{FILE} ungueltig: {str(e)[:100]}"
 
 
+def _classic_with_buildpacks(app: dict) -> bool:
+    lc = app.get("lifecycle") if isinstance(app.get("lifecycle"), dict) else {}
+    data = lc.get("data") if isinstance(lc.get("data"), dict) else {}
+    return lc.get("type") == "buildpack" and bool(data.get("buildpacks"))
+
+
 def check(cf, gh, rules: dict, today: dt.date) -> tuple[list[tuple[str, str]], int]:
     """([(Status, Zeile)], Exit-Code). Zeilen noch nicht entschaerft (macht main)."""
     apps, where = list_apps(cf)
     installed = installed_buildpacks(cf)
+    if not installed and any(_classic_with_buildpacks(a) for a in apps):
+        # Klassische Apps mit Angabe, aber kein installierter Buildpack lesbar: unplausibel -> Pruefung nicht moeglich
+        raise CheckError("keine klassischen Buildpacks in /v3/buildpacks")
     cache: dict[str, tuple] = {}
     lines, alarm = [], False
     for app in apps:  # Reihenfolge der Ausgabe legt main fest
@@ -456,13 +475,14 @@ def check(cf, gh, rules: dict, today: dt.date) -> tuple[list[tuple[str, str]], i
             entries, why = cache[key]
         why = safe(why, FIELD_MAX) if why else why
         for regel, wert_roh in dev:
-            wert = safe(wert_roh, FIELD_MAX)
+            klassisch = regel == "R5" and typ == "buildpack"
+            wert = safe(show_link(wert_roh) if klassisch else wert_roh, FIELD_MAX)
             if entries is None:
                 status = "VERSTOSS" if repo is None else "NICHT PRUEFBAR"
                 lines.append((status, f"{label} {regel} {wert} - {why}"))
                 alarm = True
                 continue
-            hits = [e for e in entries if _matches(e, name, loc, regel, wert_roh)]
+            hits = [e for e in entries if _matches(e, name, loc, regel, wert_roh, klassisch)]
             hit = max(hits, key=lambda e: e["ablauf"]) if hits else None
             if hit is None:
                 lines.append(("VERSTOSS", f"{label} {regel} {wert} - keine passende Ausnahme in {safe(repo, FIELD_MAX)}"))

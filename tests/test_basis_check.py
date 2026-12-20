@@ -164,21 +164,46 @@ class CheckTest(unittest.TestCase):
         lines, rc = run(apps)
         got = {t.split(" ")[0]: (s, t) for s, t in lines}
         self.assertEqual(rc, 3)
-        self.assertIn("R5 https://github.com/irgendwer/ein-buildpack#main", got["team/dev/git"][1])
+        self.assertIn("R5 https[:]//github.com/irgendwer/ein-buildpack#main", got["team/dev/git"][1])
         self.assertIn("R5 eigener_buildpack", got["team/dev/fremd"][1])
         self.assertIn("R5 paketo-cnb", got["team/dev/cnbname"][1])
         self.assertEqual(got["team/dev/zwei"][0], "OK")
         self.assertIn("R5 ?", got["team/dev/leer"][1])
 
-    def test_classic_origin_exception(self):
+    def test_classic_origin_exception_exact(self):
         git = "https://github.com/irgendwer/ein-buildpack"
-        a = [app("legacy", typ="buildpack", buildpacks=[git], repo="cyrano-janus/app")]
-        lines, rc = run(a, yfile(doc(entry(regel="R5", wert=git))))
+        for angabe, want in [(git, "AUSNAHME"), (git + "#v1.2", "VERSTOSS"), (git + ":evil", "VERSTOSS"),
+                             (git + "@evil.example/y", "VERSTOSS")]:
+            a = [app("legacy", typ="buildpack", buildpacks=[angabe], repo="cyrano-janus/app")]
+            lines, _ = run(a, yfile(doc(entry(regel="R5", wert=git))))
+            self.assertEqual(statuses(lines), [want], angabe)
+        a = [app("legacy", typ="buildpack", buildpacks=[git + "#v1.2"], repo="cyrano-janus/app")]
+        lines, rc = run(a, yfile(doc(entry(regel="R5", wert=git + "#v1.2"))))
         self.assertEqual((statuses(lines), rc), (["AUSNAHME"], 0))
+
+    def test_classic_origin_display(self):
+        a = [app("x", typ="buildpack", buildpacks=["https://user:geheim@git.example/bp"]),
+             app("y", typ="buildpack", buildpacks=["  nodejs_buildpack  "])]   # Leerraum: installierter Name
+        lines, _ = run(a)
+        text = " ".join(t for _, t in lines)
+        self.assertNotIn("geheim", text)
+        self.assertNotIn("https://", text)
+        self.assertIn("R5 https[:]//***@git.example/bp", text)
+        self.assertIn(("OK", "team/dev/y"), lines)
+
+    def test_empty_buildpack_list_is_check_error(self):
+        with self.assertRaises(bc.CheckError):
+            run([app("x", typ="buildpack")], installed=[])
+        lines, rc = run([app("x")], installed=[])      # ohne klassische App: kein Grund abzubrechen
+        self.assertEqual((statuses(lines), rc), (["OK"], 0))
 
     def test_buildpack_list_error_is_check_error(self):
         with self.assertRaises(bc.CheckError):
             run([app("x")], installed={"errors": [{"code": 10002}]})
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = bc.main(cf=FakeCF([app("x")], installed={"errors": []}), gh=no_gh, today=TODAY)
+        self.assertEqual(rc, 1)
 
     def test_docker_and_unknown_lifecycle_deviate(self):
         ohne = app("ohne-lc")
