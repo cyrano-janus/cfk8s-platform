@@ -38,12 +38,12 @@ danach Entscheidung über Beibehalten, Verschärfen (z. B. Sperren) oder Lockern
   Tests `tests/test_basis_check.py` ohne Cluster und Netz, Melde-Skript `ops/basis-check-meldung.sh` für einen
   wöchentlichen Hermes-Job (Einrichtung separat freizugeben). Gemessen 2026-12-20: `cf push` setzt Annotationen
   aus dem Manifest; das Image einer Docker-App steht am Droplet (`/v3/apps/:guid/droplets/current`). Erster Lauf:
-  `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Nicht gesichert: Form der
-  Buildpack-Referenzen bei CNB-Apps (wird normalisiert; in B3 messen). Eine CNB-App ohne Buildpack-Angabe ist
+  `retroboard-test` VERSTOSS R1 (`cflinuxfs4`) und R2 (`buildpack`), keine Annotation. Form der Buildpack-Referenzen
+  bei CNB-Apps: in B2 noch offen (normalisiert), seit B3 gemessen (s. u.). Eine CNB-App ohne Buildpack-Angabe ist
   `NICHT PRÜFBAR`; `:latest` gilt nicht als gepinnt. Die Form ist seit B3 gemessen:
   `docker://docker.io/paketobuildpacks/<name>:<tag>[@sha256:…]` (FINDINGS #39). R3 prüft `basis-check` nicht (eigene
   Images auf Kubernetes, Stufe B5).
-- **B3** (PR „B3: CNB-Beispiele“): `make cnb-samples` (`ops/cnb-samples.sh`) pusht die `*-hello`-Apps aus
+- **B3** (PR „B3: make cnb-samples“): `make cnb-samples` (`ops/cnb-samples.sh`) pusht die `*-hello`-Apps aus
   `cfk8s-samples` mit `--lifecycle cnb` auf den Standard-Stack in den Space `system/basis-samples` und prüft
   Antwort, Lifecycle, Stack und Buildpack; die Apps bleiben als Referenz stehen. Buildpacks gepinnt mit Tag und
   Digest in `versions.env` (`CNB_*_BUILDPACK`), per `-b` aus dem Skript, nicht aus dem Manifest. Gemessen

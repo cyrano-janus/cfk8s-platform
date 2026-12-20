@@ -60,7 +60,8 @@ class PinsTest(unittest.TestCase):
 class FlowTest(unittest.TestCase):
     """Ablauf mit Attrappen: cf (Zustand in Dateien), yq, curl."""
 
-    def run_script(self, *, body="paketo-buildpacks/go", lifecycle=None, push_rc=0, smoke=True):
+    def run_script(self, *, body="paketo-buildpacks/go", lifecycle=None, push_rc=0, smoke=True, routes=None,
+                   droplet_bp=None, apps="go-hello"):
         with tempfile.TemporaryDirectory() as d:
             t = pathlib.Path(d)
             samples = t / "samples" / "go-hello"
@@ -73,25 +74,32 @@ class FlowTest(unittest.TestCase):
             ref = env["CNB_GO_BUILDPACK"]
             lc = lifecycle or {"type": "cnb", "data": {"stack": "cflinuxfs5", "buildpacks": [f"docker://{ref}"]}}
             (t / "app.json").write_text(json.dumps({"lifecycle": lc}))
-            (t / "routes.json").write_text(json.dumps({"resources": [{"url": "go-hello.apps.example"}]}))
+            (t / "routes.json").write_text(json.dumps(
+                {"resources": [{"url": "go-hello.apps.example"}] if routes is None else routes}))
+            (t / "droplet.json").write_text(json.dumps(
+                {"buildpacks": [{"name": droplet_bp or f"docker://{ref}"}]}))
             stubs = {
                 "cf": f"""#!/bin/sh
 echo "cf $*" >> "{t}/log"
 case "$1" in
   push) exit {push_rc} ;;
   app) echo G1 ;;
-  curl) case "$2" in */routes) cat "{t}/routes.json" ;; *) cat "{t}/app.json" ;; esac ;;
+  curl) case "$2" in */routes) cat "{t}/routes.json" ;; */droplets/current) cat "{t}/droplet.json" ;;
+          *) cat "{t}/app.json" ;; esac ;;
 esac
 exit 0
 """,
                 "yq": "#!/bin/sh\necho cflinuxfs5\n",
-                "curl": f"#!/bin/sh\nprintf '%s\\n200' '{body}'\n",
+                # nur die erwartete Adresse antwortet
+                "curl": f"#!/bin/sh\nfor a; do u=$a; done\n[ \"$u\" = http://go-hello.apps.example/ ] || "
+                        f"{{ printf '\\n404'; exit 0; }}\nprintf '%s\\n200' '{body}'\n",
+                "sleep": "#!/bin/sh\nexit 0\n",
             }
             for name, text in stubs.items():
                 (t / name).write_text(text)
                 (t / name).chmod(0o755)
             r = subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True,
-                               env={"PATH": f"{t}:/usr/bin:/bin", "HOME": d, "CNB_SAMPLES": "go-hello",
+                               env={"PATH": f"{t}:/usr/bin:/bin", "HOME": d, "CNB_SAMPLES": apps,
                                     "SAMPLES_DIR": str(t / "samples")})
             log = (t / "log").read_text() if (t / "log").exists() else ""
             return r, log, (t / "ausgefuehrt").exists(), ref
@@ -104,6 +112,7 @@ exit 0
         self.assertIn(f"--lifecycle cnb -b docker://{ref} -s cflinuxfs5", log)
         self.assertIn("create-space basis-samples -o system", log)
         self.assertFalse(executed, "smoke.env darf nicht ausgefuehrt werden")
+        self.assertEqual(log.strip().splitlines()[-1], "cf target -o system -s spike")   # zurueck zum alten Space
 
     def test_wrong_body_fails(self):
         r, _, _, _ = self.run_script(body="etwas anderes")
@@ -114,6 +123,25 @@ exit 0
         r, _, _, _ = self.run_script(lifecycle={"type": "buildpack", "data": {"stack": "cflinuxfs4", "buildpacks": []}})
         self.assertEqual(r.returncode, 1)
         self.assertIn("Lifecycle/Stack/Buildpack", r.stdout)
+
+    def test_droplet_built_with_other_buildpack_fails(self):
+        r, _, _, _ = self.run_script(droplet_bp="docker://docker.io/paketobuildpacks/go:1.0.0")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("(App, Droplet)", r.stdout)
+
+    def test_no_route_and_unknown_app(self):
+        r, _, _, _ = self.run_script(routes=[])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("go-hello: keine Route", r.stdout)
+        r, log, _, _ = self.run_script(apps="ruby-hello")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ruby-hello: unbekannte App", r.stdout)
+        self.assertNotIn("push", log)
+
+    def test_timeout_is_named(self):
+        r, _, _, _ = self.run_script(push_rc=124)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Timeout nach 1200 s", r.stdout)
 
     def test_push_failure_and_missing_smoke(self):
         r, _, _, _ = self.run_script(push_rc=1)
