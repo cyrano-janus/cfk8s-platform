@@ -1,8 +1,9 @@
 # Ausnahmen von den Basis-Image-Regeln – Format
 
 Gilt ab 2026-12-20 (Probezeit 180 Tage, Bewertung bis 2027-06-18). Regeln R1–R5 und Hintergrund:
-`docs/basis-images-entwurf.md`. Dieses Dokument legt nur das Format fest (Stufe B1); die automatische Prüfung
-(`make basis-check`) folgt in Stufe B2 und hält sich an genau diese Felder.
+`docs/basis-images-entwurf.md`. Dieses Dokument legt das Format fest (Stufe B1); `make basis-check` (Stufe B2,
+`ops/basis_check.py`) prüft diese Felder maschinell; was nicht maschinell geprüft wird, steht
+unten unter „Grenzen“.
 
 ## Wo
 
@@ -25,7 +26,7 @@ Das Konto (`owner`) muss auf der Liste erlaubter Konten der Plattform stehen (he
 Annotation, die auf ein fremdes Konto zeigt, wird nicht gelesen und gilt als „nicht prüfbar“ – sonst könnte jede
 App die Prüfung beliebige Dateien lesen lassen.
 
-Ob `cf push` die Annotation aus dem Manifest auf dieser Plattform setzt, wird zu Beginn von B2 gemessen.
+`cf push` setzt die Annotation aus dem Manifest (gemessen 2026-12-20 mit einer Probe-App).
 
 ## Inhalt
 
@@ -48,16 +49,21 @@ ausnahmen:
 | `app` | ja | muss zur geprüften App passen; ein Repo mit mehreren Apps führt je App eigene Einträge |
 | `space` | nein | `org/space`; wenn gesetzt, muss es passen |
 | `regel` | ja | eine von R1–R5; zwei Abweichungen = zwei Einträge (z. B. R1 und R2) |
-| `wert` | ja | konkret: `cflinuxfs4`, `buildpack`, `docker`, Image-Präfix, Registry |
+| `wert` | ja | R1: Stack (`cflinuxfs4`); R2: Lifecycle (`buildpack`, `docker`); R4: Image-Repo **ohne** Tag, exakt (`cloudfoundry/diego-docker-app`; ein Tag am Wert wird ignoriert); R5: Buildpack-Referenz exakt (`quay.io/x/bp:1.2`) oder Repo ohne Tag für alle Versionen dieses Repos (`quay.io/x/bp`) – keine Präfixe wie `docker.io/` |
 | `begruendung` | ja | Freitext; in Meldungen nur gekürzt (120 Zeichen) |
-| `erstellt`, `ablauf` | ja | `ablauf` ≤ `erstellt` + 180 Tage; abgelaufen = Verstoß |
+| `erstellt`, `ablauf` | ja | Datum `JJJJ-MM-TT`; `erstellt` nicht in der Zukunft; `ablauf` ≤ `erstellt` + 180 Tage; abgelaufen = Verstoß |
 
-Unbekannte Felder werden abgelehnt. Die Datei darf höchstens 64 KB groß sein und wird nur als Daten gelesen
-(keine YAML-Anker oder -Tags). **Keine Personennamen** – Rolle oder Team statt Person.
+Unbekannte Felder und doppelte Schlüssel werden abgelehnt. Die Datei darf höchstens 64 KB groß und höchstens
+32 Klammerebenen tief sein und wird nur als Daten gelesen (keine YAML-Anker, -Aliase oder -Tags, auch nicht
+`!!str`). Ein Formfehler macht die ganze Datei ungültig („nicht prüfbar“). Passen mehrere Einträge, gilt der mit
+dem spätesten `ablauf`. **Keine Personennamen** – Rolle oder Team statt Person.
 
 ## Grenzen (bewusst)
 
-- Wer `erstellt` und `ablauf` gemeinsam hochsetzt, verlängert unbemerkt; eine Prüfung gegen die Git-Historie ist
-  nicht vorgesehen.
+- Wer `erstellt` (bis heute) und `ablauf` gemeinsam hochsetzt, verlängert unbemerkt; eine Prüfung gegen die
+  Git-Historie ist nicht vorgesehen.
+- Nicht maschinell geprüft: dass die Begründung ein ganzer Satz ist und keine Personennamen enthält.
+- Ein Repo, das GitHub umleitet (umbenannt oder übertragen), gilt als „nicht prüfbar“, bis die Annotation den
+  neuen Namen trägt.
 - Private Repos sind erst prüfbar, wenn ein reines Lese-Token eingerichtet ist (wie in `cve-monitoring`); bis
   dahin gelten Ausnahmen dort als „nicht prüfbar“.

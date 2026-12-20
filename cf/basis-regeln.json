@@ -1,0 +1,9 @@
+{
+  "_hinweis": "Listen fuer make basis-check (docs/basis-images-entwurf.md, B2). Standard-Stack kommt aus cf/capi-overrides.yaml, nicht von hier. Praefixe nach Normalisierung (docker:// entfernt, Docker-Hub-Namen als docker.io/...).",
+  "konten": ["cyrano-janus"],
+  "r4_praefixe": ["gcr.io/distroless/", "cgr.dev/chainguard/"],
+  "r5_praefixe": ["docker.io/paketobuildpacks/", "gcr.io/paketo-buildpacks/"],
+  "max_tage": 180,
+  "warn_tage": 14,
+  "begruendung_max": 120
+}
