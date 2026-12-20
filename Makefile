@@ -185,7 +185,7 @@ cf-buildpacks: cf-tools
 	@# Fehlt ein Buildpack (nginx/ruby/php/dotnet-core sind nicht im Standardsatz
 	@# des Upstreams), legt cf create-buildpack es hinten an; der Stack kommt aus
 	@# dem Paket. Name wie im Upstream: dotnet-core -> dotnet_core_buildpack.
-	@mkdir -p "$(CF_STATE_DIR)/buildpacks" && cd "$(CF_STATE_DIR)/buildpacks" && \
+	@set -o pipefail; mkdir -p "$(CF_STATE_DIR)/buildpacks" && cd "$(CF_STATE_DIR)/buildpacks" && \
 	 vorhanden=$$(cf buildpacks 2>/dev/null | awk 'NR>3 {print $$2"@"$$3}') || exit 1; \
 	 for bp in go:$(GO_BUILDPACK_TAG) binary:$(BINARY_BUILDPACK_TAG) \
 	           java:$(JAVA_BUILDPACK_TAG) nodejs:$(NODEJS_BUILDPACK_TAG) \

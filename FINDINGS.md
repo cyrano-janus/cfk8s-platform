@@ -1784,6 +1784,9 @@ Droplet-Größen sind nicht gemessen.
   Beispiel: `Procfile` mit `web: bundle exec puma -C config/puma.rb`.
 - Die erwarteten Antworttexte der Beispiele (`EXPECT_BODY`) nennen weiterhin Paketo-Namen; sie sind fester Text im
   Quelltext der Apps und belegen nur, dass die App antwortet.
+- In `ruby-hello` beschreiben die Kommentare im `Gemfile` und `EXPECT_BUILDPACK` in `smoke.env` noch den
+  Paketo-Weg (mri, ClusterBuilder). Die Plattform-Skripte lesen `EXPECT_BUILDPACK` nicht; der klassische Weg hängt
+  davon nicht ab.
 
 **Folge:** `make cnb-samples` pusht alle neun `*-hello`-Apps: fünf mit CNB, vier klassisch. Klassische Buildpacks
 auf `cflinuxfs5` sind nach der geänderten Regel (Nutzer, 2026-12-20; Entwurf Vorgabe 5) ohne Ausnahme erlaubt;
