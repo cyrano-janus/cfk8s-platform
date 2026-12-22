@@ -3,7 +3,7 @@
 # Browser.
 #
 # Warum nicht die automatische Registrierung (AUTO_REG_CF_* im Manifest):
-# Stratos 5.6.1 fuehrt sie nur bei UAA-Anmeldung aus (authuaa.go ruft die
+# Stratos (geprueft 5.6.1 und 5.7.0) fuehrt sie nur bei UAA-Anmeldung aus (authuaa.go ruft die
 # Login-Hooks, authlocal.go nicht). Hier meldet sich der lokale Benutzer an;
 # ohne dieses Skript bliebe ein Handgriff in der Oberflaeche.
 #
