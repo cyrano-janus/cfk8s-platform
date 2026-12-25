@@ -13,7 +13,7 @@
 # ABLAUF JE DIENST
 #
 # Instanz anlegen, App pushen, binden, starten, auf die erste Pruefzeile warten,
-# alles wieder abraeumen. Nacheinander, damit nie vier Instanzen zugleich
+# alles wieder abraeumen. Nacheinander, damit nie fuenf Instanzen zugleich
 # Speicher belegen. Auswahl: LIVE_PROBES="postgresql pgvector rabbitmq opensearch s3".
 #
 # TLS UND DIE CA
@@ -32,9 +32,10 @@
 # - rabbitmq: der Broker bindet auf dieser Plattform Klartext-AMQP (uri
 #   amqp://). Ohne PROBE_RABBITMQ_ALLOW_PLAINTEXT=true meldet die Probe
 #   plaintext_refused; der Schalter gilt nur fuer private Adressen.
-# - s3: der Broker bindet den Filer clusterintern ueber http:// (seaweedfs-s3).
-#   Ohne PROBE_S3_ALLOW_PLAINTEXT=true meldet die Probe plaintext_refused; der
-#   Schalter gilt nur fuer private Adressen.
+# - s3: der Broker bindet den Filer clusterintern ueber http://
+#   (seaweedfs-s3). Ohne PROBE_S3_ALLOW_PLAINTEXT=true meldet die Probe
+#   plaintext_refused; der Schalter gilt nur fuer private Adressen. Setzt das
+#   gemeinsame SeaweedFS voraus (make services object-store).
 # - opensearch: Plan dev hat einen Knoten; sobald ein Index Replikate
 #   verlangt, steht der Cluster auf yellow (beobachtet 2026-12-11; frisch
 #   angelegt meldet er green). PROBE_OPENSEARCH_ACCEPT_YELLOW=true.
@@ -139,7 +140,8 @@ for dienst in $AUSWAHL; do
   aktuell_app="$app"; aktuell_inst="$inst"
 
   if ! cf create-service "$angebot" "$plan" "$inst" --wait >/dev/null 2>&1; then
-    fail "$dienst: cf create-service $angebot $plan"; abraeumen; continue
+    hinweis=""; [ "$dienst" = s3 ] && hinweis="SeaweedFS da? make services object-store"
+    fail "$dienst: cf create-service $angebot $plan" ${hinweis:+"$hinweis"}; abraeumen; continue
   fi
   cluster="osb-$(cf service "$inst" --guid 2>/dev/null)"
   ca=$(ca_fuer "$dienst" "$cluster")
