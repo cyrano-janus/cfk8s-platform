@@ -440,7 +440,7 @@ asg-probe:
 cnb-samples: cf-tools
 	@bash ops/cnb-samples.sh
 
-## live-probes: Dienste aus einer App benutzen (SQL, pgvector, AMQP, OpenSearch-Status), je Instanz (Minuten!)
+## live-probes: Dienste aus einer App benutzen (SQL, pgvector, AMQP, OpenSearch-Status, S3-Objekt), je Instanz (Minuten!)
 live-probes:
 	@bash ops/live-probes.sh
 

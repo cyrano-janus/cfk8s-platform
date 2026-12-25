@@ -7,14 +7,14 @@
 # asg-probe misst, ob eine App ihren Dienst ERREICHT. Diese Probe misst, ob sie
 # ihn BENUTZEN kann: Anmeldung und SQL bei PostgreSQL (dazu die
 # vector-Erweiterung bei pgvector), eine Nachricht hin und zurueck bei RabbitMQ,
-# den Cluster-Status bei OpenSearch. Das Programm steht in
+# den Cluster-Status bei OpenSearch, ein Objekt hin und zurueck bei S3. Das Programm steht in
 # service-live-probes aus cfk8s-samples; je Dienst laeuft es als eigene App.
 #
 # ABLAUF JE DIENST
 #
 # Instanz anlegen, App pushen, binden, starten, auf die erste Pruefzeile warten,
-# alles wieder abraeumen. Nacheinander, damit nie vier Instanzen zugleich
-# Speicher belegen. Auswahl: LIVE_PROBES="postgresql pgvector rabbitmq opensearch".
+# alles wieder abraeumen. Nacheinander, damit nie fuenf Instanzen zugleich
+# Speicher belegen. Auswahl: LIVE_PROBES="postgresql pgvector rabbitmq opensearch s3".
 #
 # TLS UND DIE CA
 #
@@ -32,6 +32,10 @@
 # - rabbitmq: der Broker bindet auf dieser Plattform Klartext-AMQP (uri
 #   amqp://). Ohne PROBE_RABBITMQ_ALLOW_PLAINTEXT=true meldet die Probe
 #   plaintext_refused; der Schalter gilt nur fuer private Adressen.
+# - s3: der Broker bindet den Filer clusterintern ueber http://
+#   (seaweedfs-s3). Ohne PROBE_S3_ALLOW_PLAINTEXT=true meldet die Probe
+#   plaintext_refused; der Schalter gilt nur fuer private Adressen. Setzt das
+#   gemeinsame SeaweedFS voraus (make services object-store).
 # - opensearch: Plan dev hat einen Knoten; sobald ein Index Replikate
 #   verlangt, steht der Cluster auf yellow (beobachtet 2026-12-11; frisch
 #   angelegt meldet er green). PROBE_OPENSEARCH_ACCEPT_YELLOW=true.
@@ -43,7 +47,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
 SPACE="${LIVE_PROBES_SPACE:-live-probes}"
-AUSWAHL="${LIVE_PROBES:-postgresql pgvector rabbitmq opensearch}"
+AUSWAHL="${LIVE_PROBES:-postgresql pgvector rabbitmq opensearch s3}"
 # Die Test-Apps liegen seit 2026-12-17 im eigenen Repo cfk8s-samples,
 # standardmaessig neben diesem Repo; SAMPLES_DIR ueberschreibt den Pfad
 # (ein relativer Pfad gilt ab dem Wurzelverzeichnis dieses Repos).
@@ -86,6 +90,7 @@ plan_fuer() {
     pgvector)   echo "cnpg-pgvector small manifest-pgvector.yml live-probe-pgvector" ;;
     rabbitmq)   echo "rabbitmq-cluster dev manifest-rabbitmq.yml live-probe-rabbitmq" ;;
     opensearch) echo "opensearch-cluster dev manifest-opensearch.yml live-probe-opensearch" ;;
+    s3)         echo "seaweedfs-s3 standard manifest-s3.yml live-probe-s3" ;;
     *) return 1 ;;
   esac
 }
@@ -135,7 +140,8 @@ for dienst in $AUSWAHL; do
   aktuell_app="$app"; aktuell_inst="$inst"
 
   if ! cf create-service "$angebot" "$plan" "$inst" --wait >/dev/null 2>&1; then
-    fail "$dienst: cf create-service $angebot $plan"; abraeumen; continue
+    hinweis=""; [ "$dienst" = s3 ] && hinweis="SeaweedFS da? make services object-store"
+    fail "$dienst: cf create-service $angebot $plan" ${hinweis:+"$hinweis"}; abraeumen; continue
   fi
   cluster="osb-$(cf service "$inst" --guid 2>/dev/null)"
   ca=$(ca_fuer "$dienst" "$cluster")
@@ -155,6 +161,7 @@ for dienst in $AUSWAHL; do
   schalter=""
   [ "$dienst" = rabbitmq ] && schalter=PROBE_RABBITMQ_ALLOW_PLAINTEXT
   [ "$dienst" = opensearch ] && schalter=PROBE_OPENSEARCH_ACCEPT_YELLOW
+  [ "$dienst" = s3 ] && schalter=PROBE_S3_ALLOW_PLAINTEXT
   if [ -n "$schalter" ] && ! cf set-env "$app" "$schalter" true >/dev/null 2>&1; then
     fail "$dienst: cf set-env $schalter"; abraeumen; continue
   fi
