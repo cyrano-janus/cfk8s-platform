@@ -51,6 +51,9 @@ spec:
     iam: true
     extraArgs:
       - -iam
+      # Schreibbares IAM wie im Spike geprueft. Folge: eine App kann ueber
+      # 8333 eigene Zusatzschluessel anlegen (keine weiteren Rechte; siehe
+      # known-issues im Broker, seaweedfs-s3).
       - -s3.iam.readOnly=false
     config: |
       [leveldb2]
