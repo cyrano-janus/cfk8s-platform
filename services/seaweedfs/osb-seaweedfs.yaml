@@ -1,0 +1,109 @@
+# Das gemeinsame SeaweedFS, in dem der Broker (Definition seaweedfs-s3) je
+# Instanz Identitaet, Bucket und Zugang anlegt. Der Name osb-seaweedfs ist in
+# der Definition fest verdrahtet. Angewendet von `make object-store` in den
+# Instanz-Namespace; ${SEAWEEDFS_IMAGE} kommt aus versions.env.
+#
+# Aufbau wie der im S3-Spike erprobte Cluster: S3 im Filer, mit IAM, damit
+# Identitaeten aus S3Identity gelten. Anders als dort haben Master und Filer
+# eine Platte - sonst gingen Metadaten bei einem Neustart verloren.
+#
+# Kapazitaet: 20Gi sind auf local-path nur nominell (keine Grenze, keine
+# Erweiterung, an einen Knoten gebunden, eine Replik, kein Backup). Nichts
+# begrenzt die Summe der Kontingente; zwanzig Instanzen mit 1Gi oder zwei mit
+# 10Gi fuellen die Platte, und das Kontingent greift nachtraeglich.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: osb-seaweedfs-s3-config
+  labels:
+    app.kubernetes.io/part-of: osb-seaweedfs
+type: Opaque
+stringData:
+  # Leer mit Absicht: Ohne jede Konfiguration liesse das S3-Gateway anonyme
+  # Zugriffe zu. Die Identitaeten kommen ueber IAM aus den S3Identity-Objekten.
+  seaweedfs_s3_config.json: '{"identities": []}'
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Seaweed
+metadata:
+  name: osb-seaweedfs
+  labels:
+    app.kubernetes.io/part-of: osb-seaweedfs
+spec:
+  image: ${SEAWEEDFS_IMAGE}
+  volumeServerDiskCount: 1
+  master:
+    replicas: 1
+    volumeSizeLimitMB: 64
+    persistence:
+      enabled: true
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi
+  volume:
+    kind: StatefulSet
+    replicas: 1
+    requests:
+      storage: 20Gi
+  filer:
+    replicas: 1
+    iam: true
+    extraArgs:
+      - -iam
+      # Schreibbares IAM wie im Spike geprueft. Folge: eine App kann ueber
+      # 8333 eigene Zusatzschluessel anlegen (keine weiteren Rechte; siehe
+      # known-issues im Broker, seaweedfs-s3).
+      - -s3.iam.readOnly=false
+    config: |
+      [leveldb2]
+      enabled = true
+      dir = "/data/filerldb2"
+    persistence:
+      enabled: true
+      accessModes: [ReadWriteOnce]
+      mountPath: /data
+      resources:
+        requests:
+          storage: 1Gi
+    s3:
+      enabled: true
+      configSecret:
+        name: osb-seaweedfs-s3-config
+        key: seaweedfs_s3_config.json
+  securityConfig:
+    jwtSigning:
+      filerWrite: true
+      volumeWrite: true
+---
+# Die internen Ports (Filer 8888, Master 9333, Volume, IAM) tragen keinen
+# Leseschutz. Erreichbar sind sie deshalb nur innerhalb des Verbunds und vom
+# Operator; von aussen nur S3 (8333) aus den CF-Workloads. Die Policy waehlt
+# nur die Pods dieses SeaweedFS, die anderen Dienste im Namespace bleiben
+# unberuehrt.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: osb-seaweedfs-isolate
+  labels:
+    app.kubernetes.io/part-of: osb-seaweedfs
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: osb-seaweedfs
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: osb-seaweedfs
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: seaweedfs-operator
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cf-workloads
+      ports:
+        - port: 8333
+          protocol: TCP

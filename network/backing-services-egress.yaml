@@ -55,3 +55,5 @@ spec:
               protocol: TCP
             - port: "9200"    # OpenSearch REST, HTTPS (opensearch-cluster)
               protocol: TCP
+            - port: "8333"    # SeaweedFS S3 im Filer, HTTP (seaweedfs-s3)
+              protocol: TCP

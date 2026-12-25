@@ -20,15 +20,21 @@ H="helm --kube-context ${CTX}"
 for f in services/*/service.env; do
   [ -f "$f" ] || continue
   (
-    unset URL CHART REPO RELEASE CRD_GROUP CRD_RESOURCES
+    unset URL CHART REPO RELEASE VALUES HELM_SET HELM_FLAGS CRD_GROUP CRD_RESOURCES
     set -a; . "$f"; set +a
     echo ">> ${NAME} ${VERSION}"
     if [ -n "${CHART:-}" ]; then
       # Ein leerer VERSION liesse helm die neueste waehlen - dann aenderte
       # sich die Plattform unter uns.
       [ -n "${VERSION:-}" ] || { echo "   ${f}: VERSION leer - in versions.env pinnen" >&2; exit 1; }
+      # VALUES (Datei), HELM_SET (Werte aus versions.env) und HELM_FLAGS sind
+      # optional.
+      extra=()
+      [ -n "${HELM_FLAGS:-}" ] && extra+=(${HELM_FLAGS})
+      [ -n "${VALUES:-}" ] && extra+=(-f "${VALUES}")
+      [ -n "${HELM_SET:-}" ] && extra+=(--set "${HELM_SET}")
       $H upgrade --install "${RELEASE}" "${CHART}" --repo "${REPO}" --version "${VERSION}" \
-        --namespace "${WAIT_NS}" --create-namespace --wait --timeout 5m >/dev/null
+        --namespace "${WAIT_NS}" --create-namespace ${extra[@]+"${extra[@]}"} --wait --timeout 5m >/dev/null
     else
       $K apply --server-side -f "${URL}" >/dev/null
     fi
