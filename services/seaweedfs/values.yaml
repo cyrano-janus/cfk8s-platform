@@ -2,9 +2,8 @@
 # versions.env, der beobachtete Namespace kommt aus INSTANCE_NAMESPACE
 # (services/seaweedfs/service.env, HELM_SET).
 
-# Die CRDs gehoeren noch dem Release des S3-Spikes - siehe service.env.
-crds:
-  create: false
+# CRDs legt das Release selbst an (Vorgabe des Charts); zur Uebernahme vom
+# S3-Spike siehe service.env.
 
 # Namespaced Roles nur im beobachteten Namespace. clusterWide gaebe dem
 # Operator Lese- und Schreibrecht auf jedes Secret im Cluster.

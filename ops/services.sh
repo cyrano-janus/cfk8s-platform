@@ -34,7 +34,7 @@ for f in services/*/service.env; do
       [ -n "${VALUES:-}" ] && extra+=(-f "${VALUES}")
       [ -n "${HELM_SET:-}" ] && extra+=(--set "${HELM_SET}")
       $H upgrade --install "${RELEASE}" "${CHART}" --repo "${REPO}" --version "${VERSION}" \
-        --namespace "${WAIT_NS}" --create-namespace "${extra[@]}" --wait --timeout 5m >/dev/null
+        --namespace "${WAIT_NS}" --create-namespace ${extra[@]+"${extra[@]}"} --wait --timeout 5m >/dev/null
     else
       $K apply --server-side -f "${URL}" >/dev/null
     fi

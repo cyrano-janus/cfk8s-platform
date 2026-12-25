@@ -6,6 +6,11 @@
 # Aufbau wie der im S3-Spike erprobte Cluster: S3 im Filer, mit IAM, damit
 # Identitaeten aus S3Identity gelten. Anders als dort haben Master und Filer
 # eine Platte - sonst gingen Metadaten bei einem Neustart verloren.
+#
+# Kapazitaet: 20Gi sind auf local-path nur nominell (keine Grenze, keine
+# Erweiterung, an einen Knoten gebunden, eine Replik, kein Backup). Nichts
+# begrenzt die Summe der Kontingente; zwanzig Instanzen mit 1Gi oder zwei mit
+# 10Gi fuellen die Platte, und das Kontingent greift nachtraeglich.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -67,3 +72,35 @@ spec:
     jwtSigning:
       filerWrite: true
       volumeWrite: true
+---
+# Die internen Ports (Filer 8888, Master 9333, Volume, IAM) tragen keinen
+# Leseschutz. Erreichbar sind sie deshalb nur innerhalb des Verbunds und vom
+# Operator; von aussen nur S3 (8333) aus den CF-Workloads. Die Policy waehlt
+# nur die Pods dieses SeaweedFS, die anderen Dienste im Namespace bleiben
+# unberuehrt.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: osb-seaweedfs-isolate
+  labels:
+    app.kubernetes.io/part-of: osb-seaweedfs
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: osb-seaweedfs
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: osb-seaweedfs
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: seaweedfs-operator
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cf-workloads
+      ports:
+        - port: 8333
+          protocol: TCP
