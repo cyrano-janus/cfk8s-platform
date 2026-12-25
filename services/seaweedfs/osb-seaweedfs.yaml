@@ -1,0 +1,69 @@
+# Das gemeinsame SeaweedFS, in dem der Broker (Definition seaweedfs-s3) je
+# Instanz Identitaet, Bucket und Zugang anlegt. Der Name osb-seaweedfs ist in
+# der Definition fest verdrahtet. Angewendet von `make object-store` in den
+# Instanz-Namespace; ${SEAWEEDFS_IMAGE} kommt aus versions.env.
+#
+# Aufbau wie der im S3-Spike erprobte Cluster: S3 im Filer, mit IAM, damit
+# Identitaeten aus S3Identity gelten. Anders als dort haben Master und Filer
+# eine Platte - sonst gingen Metadaten bei einem Neustart verloren.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: osb-seaweedfs-s3-config
+  labels:
+    app.kubernetes.io/part-of: osb-seaweedfs
+type: Opaque
+stringData:
+  # Leer mit Absicht: Ohne jede Konfiguration liesse das S3-Gateway anonyme
+  # Zugriffe zu. Die Identitaeten kommen ueber IAM aus den S3Identity-Objekten.
+  seaweedfs_s3_config.json: '{"identities": []}'
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Seaweed
+metadata:
+  name: osb-seaweedfs
+  labels:
+    app.kubernetes.io/part-of: osb-seaweedfs
+spec:
+  image: ${SEAWEEDFS_IMAGE}
+  volumeServerDiskCount: 1
+  master:
+    replicas: 1
+    volumeSizeLimitMB: 64
+    persistence:
+      enabled: true
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi
+  volume:
+    kind: StatefulSet
+    replicas: 1
+    requests:
+      storage: 20Gi
+  filer:
+    replicas: 1
+    iam: true
+    extraArgs:
+      - -iam
+      - -s3.iam.readOnly=false
+    config: |
+      [leveldb2]
+      enabled = true
+      dir = "/data/filerldb2"
+    persistence:
+      enabled: true
+      accessModes: [ReadWriteOnce]
+      mountPath: /data
+      resources:
+        requests:
+          storage: 1Gi
+    s3:
+      enabled: true
+      configSecret:
+        name: osb-seaweedfs-s3-config
+        key: seaweedfs_s3_config.json
+  securityConfig:
+    jwtSigning:
+      filerWrite: true
+      volumeWrite: true

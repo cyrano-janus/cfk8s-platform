@@ -245,7 +245,9 @@ pki:
 	@$(KUBECTL) wait --for=condition=Ready clusterissuer/osb-ca-issuer --timeout=2m
 
 ## services: alle Backing-Service-Operatoren aus services/*/service.env
-services:
+# instance-namespace zuerst: der seaweedfs-operator legt seine Rollen im
+# beobachteten Instanz-Namespace an.
+services: instance-namespace
 	@bash ops/services.sh
 
 # ---------------------------------------------------------------- Broker
@@ -356,6 +358,15 @@ instance-namespace:
 	@# eines Mandanten. Also legt ihn der Betreiber an - einmal.
 	@$(KUBECTL) create namespace $(INSTANCE_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f - >/dev/null
 	@echo "   Namespace $(INSTANCE_NAMESPACE) da"
+
+## object-store: das gemeinsame SeaweedFS osb-seaweedfs fuer seaweedfs-s3
+object-store: instance-namespace
+	@# Der Broker legt nur Buckets darin an; das SeaweedFS selbst ist Plattform
+	@# (siehe services/seaweedfs/). Image aus versions.env.
+	@envsubst '$$SEAWEEDFS_IMAGE' < services/seaweedfs/osb-seaweedfs.yaml | \
+	  $(KUBECTL) -n $(INSTANCE_NAMESPACE) apply -f - >/dev/null
+	@$(KUBECTL) -n $(INSTANCE_NAMESPACE) wait --for=condition=Ready seaweed/osb-seaweedfs --timeout=10m >/dev/null
+	@echo "   SeaweedFS osb-seaweedfs in $(INSTANCE_NAMESPACE) bereit"
 
 ## network: Egress-Regel, die eine ASG hier nicht leisten kann (network/README.md)
 network:
@@ -617,6 +628,6 @@ down:
 	 read -r answer && [ "$$answer" = '$(KIND_CLUSTER_NAME)' ] && \
 	 KIND_EXPERIMENTAL_PROVIDER=docker kind delete cluster --name '$(KIND_CLUSTER_NAME)' --kubeconfig "$(CF_STATE_DIR)/kubeconfig"
 
-.PHONY: live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-buildpacks buildpack-check basis-check cnb-samples cf-overrides cf-staging-disk deps pki services broker broker-image broker-crds \
+.PHONY: object-store live-probes help cf-clone cf-link cf-plan cf-node-image cf-up cf-networking cf-login cf-buildpack-python cf-buildpacks buildpack-check basis-check cnb-samples cf-overrides cf-staging-disk deps pki services broker broker-image broker-crds \
         broker-definitions broker-deploy dev-broker broker-catalog broker-catalog-prune \
         register unregister instance-namespace network security-groups cf-tools verify verify-restart cf-smoke asg-probe conformance stop start status netz-reparieren apps-up apps-openbao apps-geheimnis openbao-unseal apps-metrics apps-mandant apps-mandant-weg apps-verify apps-down obs-up obs-scrape obs-host obs-dashboards obs-verify obs-down stratos stratos-ui stratos-cf stratos-k8s stratos-proxy cve-dashboard host-proxy stratos-down down

@@ -74,6 +74,15 @@ rbac:
     - group: opensearch.org
       resources: [opensearchclusters]
       verbs: [create, get, list, update, delete]
+    # seaweedfs-s3 legt je Instanz Identitaet, Bucket und Zugang an und liest
+    # beim Bind das gemeinsame SeaweedFS osb-seaweedfs (fromStatus) - dort
+    # nur lesen.
+    - group: seaweed.seaweedfs.com
+      resources: [s3identities, buckets, s3credentials]
+      verbs: [create, get, list, update, delete]
+    - group: seaweed.seaweedfs.com
+      resources: [seaweeds]
+      verbs: [get]
   # Bind liest die vom Operator erzeugten Credential-Secrets, und die liegen
   # im Namespace der Instanz, nicht im Namespace des Brokers.
   secretsAcrossNamespaces: true
