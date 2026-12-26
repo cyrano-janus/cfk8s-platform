@@ -86,11 +86,11 @@ trap zurueck EXIT
 # dienst -> angebot plan manifest app
 plan_fuer() {
   case "$1" in
-    postgresql) echo "cnpg-postgresql small manifest-postgresql.yml live-probe-postgresql" ;;
-    pgvector)   echo "cnpg-pgvector small manifest-pgvector.yml live-probe-pgvector" ;;
+    postgresql) echo "cnpg-postgresql dev manifest-postgresql.yml live-probe-postgresql" ;;
+    pgvector)   echo "cnpg-pgvector dev manifest-pgvector.yml live-probe-pgvector" ;;
     rabbitmq)   echo "rabbitmq-cluster dev manifest-rabbitmq.yml live-probe-rabbitmq" ;;
     opensearch) echo "opensearch-cluster dev manifest-opensearch.yml live-probe-opensearch" ;;
-    s3)         echo "seaweedfs-s3 standard manifest-s3.yml live-probe-s3" ;;
+    s3)         echo "seaweedfs-s3 dev manifest-s3.yml live-probe-s3" ;;
     *) return 1 ;;
   esac
 }
