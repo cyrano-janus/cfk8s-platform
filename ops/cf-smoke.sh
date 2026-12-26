@@ -30,8 +30,8 @@ cd "$(dirname "$0")/.." && set -a && . versions.env && set +a && . verify/lib.sh
 
 INSTANZ="${CF_SMOKE_INSTANCE:-cf-smoke}"
 ANGEBOT=cnpg-postgresql
-PLAN=small
-PLAN_ANDERER=large
+PLAN=dev
+PLAN_ANDERER=prod
 
 # Aufräumen vorweg statt hinterher raten: ein abgebrochener Vorlauf hinterlässt
 # sonst eine Instanz, und der nächste Lauf scheitert am Namen statt an der

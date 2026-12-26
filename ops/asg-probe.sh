@@ -61,7 +61,7 @@ GEGEN=asg-probe-gegen
 # etwa ASG_PROBE_ANGEBOT=opensearch-cluster ASG_PROBE_PLAN=dev - die Probe liest
 # die Adresse aus uri/host der Bindung und braucht dafuer keinen Sonderfall.
 ANGEBOT="${ASG_PROBE_ANGEBOT:-cnpg-postgresql}"
-PLAN="${ASG_PROBE_PLAN:-small}"
+PLAN="${ASG_PROBE_PLAN:-dev}"
 # kubernetes.default ist in jedem Cluster da und nimmt auf 443 an. Wird die
 # Verbindung erlaubt, kommt sie also zustande - ein Timeout ist dann wirklich
 # eine Sperre und kein fehlender Dienst.
