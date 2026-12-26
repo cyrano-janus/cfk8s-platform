@@ -90,7 +90,7 @@ plan_fuer() {
     pgvector)   echo "cnpg-pgvector dev manifest-pgvector.yml live-probe-pgvector" ;;
     rabbitmq)   echo "rabbitmq-cluster dev manifest-rabbitmq.yml live-probe-rabbitmq" ;;
     opensearch) echo "opensearch-cluster dev manifest-opensearch.yml live-probe-opensearch" ;;
-    s3)         echo "seaweedfs-s3 standard manifest-s3.yml live-probe-s3" ;;
+    s3)         echo "seaweedfs-s3 dev manifest-s3.yml live-probe-s3" ;;
     *) return 1 ;;
   esac
 }
